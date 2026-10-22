@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import lunr from 'lunr';
 import { soundEngine } from '../../utils/audio';
 import {
@@ -6,6 +6,10 @@ import {
   FolderOpen,
   FileText,
   FileCode,
+  FileCode2,
+  Code2,
+  Terminal,
+  Image as ImageIcon,
   FileJson,
   ChevronRight,
   ChevronDown,
@@ -16,213 +20,57 @@ import {
   Edit3,
   Trash2,
   Upload,
+  UploadCloud,
   ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
   Sparkles,
+  List,
+  LayoutGrid,
+  File as FileIcon,
+  X,
+  Check,
 } from 'lucide-react';
-
-interface FileItem {
-  id: string;
-  name: string;
-  type: 'file';
-  extension: 'md' | 'ts' | 'json' | 'txt';
-  size: string;
-  modified: string;
-  content: string;
-}
-
-interface FolderItem {
-  id: string;
-  name: string;
-  type: 'folder';
-  children: (FolderItem | FileItem)[];
-}
-
-const INITIAL_VIRTUAL_FILE_SYSTEM: FolderItem = {
-  id: 'root',
-  name: 'LabsDrive (C:)',
-  type: 'folder',
-  children: [
-    {
-      id: 'projects',
-      name: 'Projects',
-      type: 'folder',
-      children: [
-        {
-          id: 'p1',
-          name: 'UserOnboarding.ts',
-          type: 'file',
-          extension: 'ts',
-          size: '4.2 KB',
-          modified: 'Today, 08:30 AM',
-          content: `export class UserOnboardingFlow {
-  constructor(private user: UserContext) {}
-
-  public async advance(): Promise<void> {
-    await this.telemetry.flush();
-    console.log('User advanced successfully');
-  }
-}`,
-        },
-        {
-          id: 'p2',
-          name: 'AuthValidator.test.ts',
-          type: 'file',
-          extension: 'ts',
-          size: '2.8 KB',
-          modified: 'Yesterday',
-          content: `describe('TokenValidator', () => {
-  it('should reject clock-skew tokens > 60s', async () => {
-    const result = await validator.verify(expiredPayload);
-    expect(result.isValid).toBe(false);
-  });
-});`,
-        },
-      ],
-    },
-    {
-      id: 'documents',
-      name: 'Documents',
-      type: 'folder',
-      children: [
-        {
-          id: 'd1',
-          name: 'README.md',
-          type: 'file',
-          extension: 'md',
-          size: '1.5 KB',
-          modified: 'Oct 5, 2026',
-          content: `# Google Labs OS Shell
-Welcome to the Google Labs OS Shell environment.
-- High performance web desktop
-- Collaborative vibe coding with Putty
-- Jules asynchronous coding agent`,
-        },
-        {
-          id: 'd2',
-          name: 'system_manifest.json',
-          type: 'file',
-          extension: 'json',
-          size: '850 B',
-          modified: 'Oct 1, 2026',
-          content: `{
-  "os": "Google Labs OS",
-  "version": "26.10.5",
-  "kernel": "React 19 / Vite",
-  "sandbox": "Chrome V8 Isolation"
-}`,
-        },
-      ],
-    },
-    {
-      id: 'miniapps_folder',
-      name: 'MiniApps',
-      type: 'folder',
-      children: [
-        {
-          id: 'ma1',
-          name: 'CyberRogue.miniapp.json',
-          type: 'file',
-          extension: 'json',
-          size: '14.2 KB',
-          modified: 'Today, 09:15 AM',
-          content: JSON.stringify(
-            {
-              id: 'cyber-rogue',
-              title: 'Cyber Rogue: Neon Dungeon Crawl',
-              version: '1.2.0',
-              genre: 'Dungeon Crawler',
-              status: 'Installed & Pinned',
-              upgradesCount: 5,
-              engine: 'Mini Apps Web Canvas',
-            },
-            null,
-            2
-          ),
-        },
-        {
-          id: 'ma2',
-          name: 'SpckCyberRacer.miniapp.json',
-          type: 'file',
-          extension: 'json',
-          size: '8.6 KB',
-          modified: 'Today, 09:30 AM',
-          content: JSON.stringify(
-            {
-              id: 'spck-cyber-racer',
-              title: 'SPCK Cyber Racer: Turbo Highway',
-              version: '1.0.0',
-              genre: 'SPCK Port',
-              status: 'Installed & Pinned',
-              sourcePackage: 'spck-cyber-racer.zip',
-              engine: 'Node.js SPCK Web Canvas',
-            },
-            null,
-            2
-          ),
-        },
-        {
-          id: 'ma3',
-          name: 'GraviFlip.miniapp.json',
-          type: 'file',
-          extension: 'json',
-          size: '11.0 KB',
-          modified: 'Yesterday',
-          content: JSON.stringify(
-            {
-              id: 'gravi-flip',
-              title: 'Gravi-Flip: Quantum Dimension',
-              version: '1.1.0',
-              genre: 'Platformer',
-              status: 'Installed & Pinned',
-            },
-            null,
-            2
-          ),
-        },
-      ],
-    },
-    {
-      id: 'system',
-      name: 'System Config',
-      type: 'folder',
-      children: [
-        {
-          id: 's1',
-          name: 'env_vars.txt',
-          type: 'file',
-          extension: 'txt',
-          size: '320 B',
-          modified: 'Sep 28, 2026',
-          content: `GEMINI_API_KEY=injected_by_runtime
-APP_URL=https://labs-os.internal
-LOG_LEVEL=verbose`,
-        },
-      ],
-    },
-  ],
-};
+import {
+  FileItem,
+  FolderItem,
+  getVirtualFileSystem,
+  saveVirtualFileSystem,
+} from '../../utils/fileSystem';
 
 type SortField = 'name' | 'size' | 'modified';
 type SortOrder = 'asc' | 'desc';
+type ViewMode = 'list' | 'grid';
 
 export const FilesApp: React.FC<{
   onShowToast?: (title: string, msg: string, type?: 'info' | 'success' | 'warn') => void;
 }> = ({ onShowToast }) => {
-  const [fsRoot, setFsRoot] = useState<FolderItem>(INITIAL_VIRTUAL_FILE_SYSTEM);
+  const [fsRoot, setFsRoot] = useState<FolderItem>(() => getVirtualFileSystem());
   const [currentFolderId, setCurrentFolderId] = useState<string>('root');
   const [folderPath, setFolderPath] = useState<string[]>(['LabsDrive (C:)']);
-  const [selectedFile, setSelectedFile] = useState<FileItem | null>(
-    (INITIAL_VIRTUAL_FILE_SYSTEM.children[0] as FolderItem).children[0] as FileItem
-  );
+  const [selectedFile, setSelectedFile] = useState<FileItem | null>(() => {
+    const root = getVirtualFileSystem();
+    const firstFolder = root.children.find((c) => c.type === 'folder') as FolderItem | undefined;
+    const firstFile = firstFolder?.children.find((c) => c.type === 'file') as FileItem | undefined;
+    return firstFile || null;
+  });
+
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({
     root: true,
     projects: true,
     documents: true,
+    miniapps_folder: true,
     system: true,
   });
+
   const [searchQuery, setSearchQuery] = useState('');
   const [sortField, setSortField] = useState<SortField>('name');
   const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
+  const [viewMode, setViewMode] = useState<ViewMode>('list');
+
+  // Drag and Drop state
+  const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
+  const [draggedFile, setDraggedFile] = useState<FileItem | null>(null);
 
   // Context Menu state
   const [contextMenu, setContextMenu] = useState<{
@@ -240,6 +88,18 @@ export const FilesApp: React.FC<{
   }>({ isOpen: false, file: null, newName: '' });
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const contextMenuRef = useRef<HTMLDivElement>(null);
+
+  // Dismiss context menu on escape or window blur
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setContextMenu({ isOpen: false, x: 0, y: 0, file: null });
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   // Helper to get all files recursively for Lunr search index
   const getAllFiles = (node: FolderItem): FileItem[] => {
@@ -310,38 +170,87 @@ export const FilesApp: React.FC<{
     return currentFolder.children;
   }, [searchQuery, matchingFileIds, allFiles, currentFolder]);
 
+  // Size in bytes parsing helper
+  const parseSizeInBytes = (sizeStr: string): number => {
+    if (!sizeStr) return 0;
+    const upper = sizeStr.toUpperCase().trim();
+    const num = parseFloat(upper);
+    if (isNaN(num)) return 0;
+    if (upper.includes('GB')) return num * 1024 * 1024 * 1024;
+    if (upper.includes('MB')) return num * 1024 * 1024;
+    if (upper.includes('KB')) return num * 1024;
+    return num;
+  };
+
+  // Timestamp parsing helper
+  const parseModifiedTimestamp = (modStr: string): number => {
+    if (!modStr) return 0;
+    const lower = modStr.toLowerCase().trim();
+    const now = new Date();
+    if (lower.includes('just now') || lower.includes('moment ago')) {
+      return now.getTime();
+    }
+    if (lower.startsWith('today')) {
+      const timeMatch = lower.match(/(\d+):(\d+)\s*(am|pm)?/);
+      if (timeMatch) {
+        let hours = parseInt(timeMatch[1], 10);
+        const mins = parseInt(timeMatch[2], 10);
+        const meridian = timeMatch[3];
+        if (meridian === 'pm' && hours < 12) hours += 12;
+        if (meridian === 'am' && hours === 12) hours = 0;
+        return new Date(now.getFullYear(), now.getMonth(), now.getDate(), hours, mins).getTime();
+      }
+      return now.getTime() - 1000 * 60 * 60;
+    }
+    if (lower.startsWith('yesterday')) {
+      return new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12, 0).getTime();
+    }
+    const parsed = Date.parse(modStr);
+    return isNaN(parsed) ? 0 : parsed;
+  };
+
   // Apply sorting
   const sortedDisplayItems = useMemo(() => {
     return [...displayItems].sort((a, b) => {
-      // Folders first if mixed
+      // Folders always precede files
       if (a.type !== b.type) {
         return a.type === 'folder' ? -1 : 1;
       }
 
-      let valA: any = a.name;
-      let valB: any = b.name;
-
+      let comparison = 0;
       if (sortField === 'size') {
-        const parseSize = (s: string) => {
-          if (s.includes('KB')) return parseFloat(s) * 1024;
-          if (s.includes('B')) return parseFloat(s);
-          return 0;
-        };
-        valA = a.type === 'file' ? parseSize((a as FileItem).size) : 0;
-        valB = b.type === 'file' ? parseSize((b as FileItem).size) : 0;
+        const valA = a.type === 'file' ? parseSizeInBytes((a as FileItem).size) : 0;
+        const valB = b.type === 'file' ? parseSizeInBytes((b as FileItem).size) : 0;
+        comparison = valA - valB;
       } else if (sortField === 'modified') {
-        valA = a.type === 'file' ? (a as FileItem).modified : '';
-        valB = b.type === 'file' ? (b as FileItem).modified : '';
+        const valA = a.type === 'file' ? parseModifiedTimestamp((a as FileItem).modified) : 0;
+        const valB = b.type === 'file' ? parseModifiedTimestamp((b as FileItem).modified) : 0;
+        comparison = valA - valB;
       } else {
-        valA = a.name;
-        valB = b.name;
+        // Name sort
+        comparison = a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
       }
 
-      if (valA < valB) return sortOrder === 'asc' ? -1 : 1;
-      if (valA > valB) return sortOrder === 'asc' ? 1 : -1;
-      return 0;
+      return sortOrder === 'asc' ? comparison : -comparison;
     });
   }, [displayItems, sortField, sortOrder]);
+
+  const handleHeaderSortClick = (field: SortField) => {
+    soundEngine.playSfx('click');
+    if (sortField === field) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(field);
+      setSortOrder('asc');
+    }
+  };
+
+  const handleDropdownSortChange = (value: string) => {
+    soundEngine.playSfx('click');
+    const [field, order] = value.split('-') as [SortField, SortOrder];
+    setSortField(field);
+    setSortOrder(order);
+  };
 
   const toggleFolderExpand = (folderId: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -353,7 +262,7 @@ export const FilesApp: React.FC<{
     soundEngine.playSfx('click');
     setCurrentFolderId(folder.id);
     setFolderPath(pathArr);
-    if (searchQuery) setSearchQuery(''); // clear search when navigating folders
+    if (searchQuery) setSearchQuery('');
   };
 
   const handleSelectFile = (file: FileItem) => {
@@ -398,6 +307,7 @@ export const FilesApp: React.FC<{
 
     const updatedRoot = renameInTree(fsRoot);
     setFsRoot(updatedRoot);
+    saveVirtualFileSystem(updatedRoot);
     if (selectedFile?.id === fileId) {
       setSelectedFile({ ...selectedFile, name: newName });
     }
@@ -426,6 +336,7 @@ export const FilesApp: React.FC<{
 
     const updatedRoot = deleteInTree(fsRoot);
     setFsRoot(updatedRoot);
+    saveVirtualFileSystem(updatedRoot);
     if (selectedFile?.id === fileId) {
       setSelectedFile(null);
     }
@@ -439,20 +350,27 @@ export const FilesApp: React.FC<{
   const handleDesktopFileUpload = async (files: FileList | File[], targetFolderId: string) => {
     for (const file of Array.from(files)) {
       try {
-        const textContent = await file.text();
         const ext = file.name.split('.').pop()?.toLowerCase() || 'txt';
-        const validExt: 'md' | 'ts' | 'json' | 'txt' = ['md', 'ts', 'json', 'txt'].includes(ext)
-          ? (ext as any)
-          : 'txt';
+        let content = '';
+        if (file.type.startsWith('image/') || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext)) {
+          content = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve((reader.result as string) || '');
+            reader.onerror = () => resolve(`// Image asset: ${file.name}`);
+            reader.readAsDataURL(file);
+          });
+        } else {
+          content = await file.text();
+        }
 
         const newFileItem: FileItem = {
           id: 'upload_' + Math.random().toString(36).substring(2, 9),
           name: file.name,
           type: 'file',
-          extension: validExt,
+          extension: ext,
           size: `${(file.size / 1024).toFixed(1)} KB`,
           modified: 'Just now',
-          content: textContent || `// Uploaded file: ${file.name}`,
+          content: content || `// Uploaded file: ${file.name}`,
         };
 
         if (onShowToast) {
@@ -467,7 +385,7 @@ export const FilesApp: React.FC<{
               'info'
             );
           }
-        }, 700);
+        }, 600);
 
         setTimeout(() => {
           const addToFileSystem = (node: FolderItem): FolderItem => {
@@ -483,7 +401,11 @@ export const FilesApp: React.FC<{
             return { ...node, children: newChildren };
           };
 
-          setFsRoot((prevRoot) => addToFileSystem(prevRoot));
+          setFsRoot((prevRoot) => {
+            const nextRoot = addToFileSystem(prevRoot);
+            saveVirtualFileSystem(nextRoot);
+            return nextRoot;
+          });
           soundEngine.playSfx('open');
           if (onShowToast) {
             onShowToast(
@@ -492,7 +414,7 @@ export const FilesApp: React.FC<{
               'success'
             );
           }
-        }, 1600);
+        }, 1200);
       } catch (err) {
         console.error(err);
         if (onShowToast) {
@@ -502,76 +424,166 @@ export const FilesApp: React.FC<{
     }
   };
 
-  // Drag and Drop handlers
-  const handleDragStart = (e: React.DragEvent, file: FileItem) => {
+  // Native HTML5 Drag and Drop Handlers
+  const handleDragStart = (e: React.DragEvent, file: FileItem, sourceFolderId?: string) => {
     e.dataTransfer.setData('text/plain', file.id);
+    e.dataTransfer.setData('application/json', JSON.stringify({ fileId: file.id, sourceFolderId }));
     e.dataTransfer.effectAllowed = 'move';
+    setDraggedFile(file);
   };
 
-  const handleDragOver = (e: React.DragEvent) => {
+  const handleDragEnd = () => {
+    setDraggedFile(null);
+    setDragOverFolderId(null);
+  };
+
+  const handleDragOver = (e: React.DragEvent, targetFolderId: string) => {
     e.preventDefault();
+    e.stopPropagation();
     e.dataTransfer.dropEffect = 'move';
+    if (dragOverFolderId !== targetFolderId) {
+      setDragOverFolderId(targetFolderId);
+    }
+  };
+
+  const handleDragEnter = (e: React.DragEvent, targetFolderId: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragOverFolderId(targetFolderId);
+  };
+
+  const handleDragLeave = (e: React.DragEvent, targetFolderId: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (dragOverFolderId === targetFolderId) {
+      setDragOverFolderId(null);
+    }
   };
 
   const handleDropOnFolder = (e: React.DragEvent, targetFolderId: string) => {
     e.preventDefault();
     e.stopPropagation();
+    setDragOverFolderId(null);
+    setDraggedFile(null);
 
+    // Desktop file ingestion
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       handleDesktopFileUpload(e.dataTransfer.files, targetFolderId);
       return;
     }
 
-    const fileId = e.dataTransfer.getData('text/plain');
+    let fileId = e.dataTransfer.getData('text/plain');
+    let sourceFolderId: string | undefined;
+    try {
+      const json = e.dataTransfer.getData('application/json');
+      if (json) {
+        const parsed = JSON.parse(json);
+        fileId = parsed.fileId || fileId;
+        sourceFolderId = parsed.sourceFolderId;
+      }
+    } catch {}
+
     if (!fileId) return;
 
-    let fileToMove: FileItem | null = null;
+    const targetFolder = findFolderById(fsRoot, targetFolderId);
+    if (!targetFolder) return;
 
-    const removeFile = (folder: FolderItem): FolderItem => {
-      const newChildren = folder.children
-        .map((child) => {
-          if (child.type === 'file' && child.id === fileId) {
-            fileToMove = child;
-            return null;
-          }
-          if (child.type === 'folder') {
-            return removeFile(child);
-          }
-          return child;
-        })
-        .filter(Boolean) as (FolderItem | FileItem)[];
-      return { ...folder, children: newChildren };
+    // Check if target folder already contains this file
+    const alreadyInTarget = targetFolder.children.some(
+      (c) => c.type === 'file' && c.id === fileId
+    );
+    if (alreadyInTarget || sourceFolderId === targetFolderId) {
+      if (onShowToast) {
+        onShowToast('Move File', `File is already in "${targetFolder.name}".`, 'info');
+      }
+      return;
+    }
+
+    let fileToMove: FileItem | null = null;
+    let sourceFolderName = '';
+
+    // Remove file from original folder
+    const removeFile = (node: FolderItem): FolderItem => {
+      const newChildren: (FolderItem | FileItem)[] = [];
+      for (const child of node.children) {
+        if (child.type === 'file' && child.id === fileId) {
+          fileToMove = child;
+          sourceFolderName = node.name;
+        } else if (child.type === 'folder') {
+          newChildren.push(removeFile(child));
+        } else {
+          newChildren.push(child);
+        }
+      }
+      return { ...node, children: newChildren };
     };
 
     const cleanedRoot = removeFile(fsRoot);
     if (!fileToMove) return;
 
-    const addFile = (folder: FolderItem): FolderItem => {
-      if (folder.id === targetFolderId) {
-        return { ...folder, children: [...folder.children, fileToMove!] };
+    // Add file to target folder
+    const addFile = (node: FolderItem): FolderItem => {
+      if (node.id === targetFolderId) {
+        return { ...node, children: [...node.children, fileToMove!] };
       }
-      const newChildren = folder.children.map((child) => {
-        if (child.type === 'folder') {
-          return addFile(child);
-        }
-        return child;
-      });
-      return { ...folder, children: newChildren };
+      return {
+        ...node,
+        children: node.children.map((child) =>
+          child.type === 'folder' ? addFile(child) : child
+        ),
+      };
     };
 
     const finalRoot = addFile(cleanedRoot);
     setFsRoot(finalRoot);
-    soundEngine.playSfx('click');
+    saveVirtualFileSystem(finalRoot);
+    soundEngine.playSfx('open');
     if (onShowToast) {
-      onShowToast('File Moved', `Successfully moved file to folder.`, 'success');
+      onShowToast(
+        'File Moved',
+        `Moved "${(fileToMove as FileItem).name}" from "${sourceFolderName}" to "${targetFolder.name}".`,
+        'success'
+      );
     }
   };
 
   const getFileIcon = (ext: string) => {
-    if (ext === 'ts') return <FileCode className="w-4 h-4 text-cyan-400" />;
-    if (ext === 'json') return <FileJson className="w-4 h-4 text-amber-400" />;
-    if (ext === 'md') return <FileText className="w-4 h-4 text-blue-400" />;
-    return <FileText className="w-4 h-4 text-slate-400" />;
+    const cleanExt = (ext || '').toLowerCase().trim();
+    if (
+      cleanExt === 'png' ||
+      cleanExt === 'jpg' ||
+      cleanExt === 'jpeg' ||
+      cleanExt === 'gif' ||
+      cleanExt === 'webp' ||
+      cleanExt === 'svg' ||
+      cleanExt === 'ico'
+    ) {
+      return <ImageIcon className="w-4 h-4 text-pink-400 shrink-0" />;
+    }
+    if (
+      cleanExt === 'css' ||
+      cleanExt === 'scss' ||
+      cleanExt === 'sass' ||
+      cleanExt === 'less'
+    ) {
+      return <FileCode2 className="w-4 h-4 text-indigo-400 shrink-0" />;
+    }
+    if (cleanExt === 'html' || cleanExt === 'htm') {
+      return <Code2 className="w-4 h-4 text-orange-400 shrink-0" />;
+    }
+    if (cleanExt === 'py' || cleanExt === 'python') {
+      return <Terminal className="w-4 h-4 text-emerald-400 shrink-0" />;
+    }
+    if (cleanExt === 'ts' || cleanExt === 'js' || cleanExt === 'tsx' || cleanExt === 'jsx') {
+      return <FileCode className="w-4 h-4 text-cyan-400 shrink-0" />;
+    }
+    if (cleanExt === 'json') {
+      return <FileJson className="w-4 h-4 text-amber-400 shrink-0" />;
+    }
+    if (cleanExt === 'md' || cleanExt === 'markdown' || cleanExt === 'txt') {
+      return <FileText className="w-4 h-4 text-blue-400 shrink-0" />;
+    }
+    return <FileIcon className="w-4 h-4 text-slate-400 shrink-0" />;
   };
 
   // Highlight search query in file name
@@ -589,23 +601,30 @@ export const FilesApp: React.FC<{
     );
   };
 
-  const renderTree = (node: FolderItem | FileItem, path: string[]) => {
+  // Render left sidebar directory tree with native HTML5 drag-and-drop
+  const renderTree = (node: FolderItem | FileItem, path: string[], parentFolderId?: string) => {
     if (node.type === 'file') return null;
     const isExpanded = expandedFolders[node.id];
     const isCurrent = currentFolderId === node.id;
+    const isDragTarget = dragOverFolderId === node.id;
 
     return (
-      <div
-        key={node.id}
-        onDragOver={handleDragOver}
-        onDrop={(e) => handleDropOnFolder(e, node.id)}
-        className="select-none text-xs"
-      >
+      <div key={node.id} className="select-none text-xs">
+        {/* Folder Header Row with drop target handlers */}
         <div
+          onDragOver={(e) => handleDragOver(e, node.id)}
+          onDragEnter={(e) => handleDragEnter(e, node.id)}
+          onDragLeave={(e) => handleDragLeave(e, node.id)}
+          onDrop={(e) => handleDropOnFolder(e, node.id)}
           onClick={() => handleSelectFolder(node, path)}
-          className={`flex items-center space-x-1.5 px-2 py-1.5 rounded-lg cursor-pointer transition-colors ${
-            isCurrent ? 'bg-cyan-500/20 text-cyan-300 font-medium' : 'hover:bg-white/5 text-slate-300'
+          className={`flex items-center space-x-1.5 px-2 py-1.5 rounded-lg cursor-pointer transition-all duration-150 relative ${
+            isDragTarget
+              ? 'bg-cyan-500/25 border-2 border-cyan-400 ring-2 ring-cyan-400/40 text-cyan-200 font-bold shadow-md scale-[1.02]'
+              : isCurrent
+              ? 'bg-cyan-500/20 text-cyan-300 font-medium'
+              : 'hover:bg-white/5 text-slate-300'
           }`}
+          title={`Drop files here to move them into ${node.name}`}
         >
           <button
             onClick={(e) => toggleFolderExpand(node.id, e)}
@@ -617,30 +636,54 @@ export const FilesApp: React.FC<{
               <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
             )}
           </button>
-          {isExpanded ? (
-            <FolderOpen className="w-4 h-4 text-amber-400 shrink-0" />
+          {isExpanded || isDragTarget ? (
+            <FolderOpen className={`w-4 h-4 shrink-0 transition-colors ${isDragTarget ? 'text-cyan-300 animate-pulse' : 'text-amber-400'}`} />
           ) : (
             <Folder className="w-4 h-4 text-amber-400 shrink-0" />
           )}
-          <span className="truncate">{node.name}</span>
+          <span className="truncate flex-1">{node.name}</span>
+          {isDragTarget && (
+            <span className="text-[10px] uppercase font-mono px-1 rounded bg-cyan-400 text-slate-950 font-bold">
+              Drop
+            </span>
+          )}
         </div>
 
+        {/* Folder Child items */}
         {isExpanded && node.children && (
-          <div className="pl-4 space-y-0.5 mt-0.5 border-l border-white/10 ml-3">
+          <div className="pl-3 space-y-0.5 mt-0.5 border-l border-white/10 ml-3">
             {node.children.map((child) => {
               if (child.type === 'folder') {
-                return renderTree(child, [...path, child.name]);
+                return renderTree(child, [...path, child.name], node.id);
               } else {
                 const isSelected = selectedFile?.id === child.id;
+                const isDraggingThis = draggedFile?.id === child.id;
                 return (
                   <div
                     key={child.id}
                     draggable
-                    onDragStart={(e) => handleDragStart(e, child)}
+                    onDragStart={(e) => handleDragStart(e, child, node.id)}
+                    onDragEnd={handleDragEnd}
                     onClick={() => handleSelectFile(child)}
-                    className={`flex items-center justify-between px-2 py-1.5 rounded-lg cursor-grab active:cursor-grabbing transition-colors group ${
-                      isSelected ? 'bg-cyan-600/30 text-white font-medium' : 'hover:bg-white/5 text-slate-300'
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleSelectFile(child);
+                      setContextMenu({
+                        isOpen: true,
+                        x: e.clientX,
+                        y: e.clientY,
+                        file: child,
+                      });
+                    }}
+                    className={`flex items-center justify-between px-2 py-1.5 rounded-lg cursor-grab active:cursor-grabbing transition-all group ${
+                      isDraggingThis
+                        ? 'opacity-40 scale-95 border border-dashed border-cyan-400'
+                        : isSelected
+                        ? 'bg-cyan-600/30 text-white font-medium shadow-sm'
+                        : 'hover:bg-white/5 text-slate-300'
                     }`}
+                    title="Drag file to any folder to move it • Right-click for options"
                   >
                     <div className="flex items-center space-x-2 min-w-0">
                       {getFileIcon(child.extension)}
@@ -707,7 +750,9 @@ export const FilesApp: React.FC<{
 
       {/* Center: File List */}
       <div
-        onDragOver={handleDragOver}
+        onDragOver={(e) => handleDragOver(e, currentFolder.id)}
+        onDragEnter={(e) => handleDragEnter(e, currentFolder.id)}
+        onDragLeave={(e) => handleDragLeave(e, currentFolder.id)}
         onDrop={(e) => handleDropOnFolder(e, currentFolder.id)}
         className="flex-1 flex flex-col border-r border-white/10 overflow-hidden bg-slate-950/40"
       >
@@ -716,7 +761,7 @@ export const FilesApp: React.FC<{
           <div className="flex items-center space-x-1.5 text-slate-300 font-mono">
             {searchQuery ? (
               <span className="text-cyan-400 font-semibold flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5" /> Lunr Search Results for "{searchQuery}" ({sortedDisplayItems.length})
+                <Sparkles className="w-3.5 h-3.5" /> Lunr Search: "{searchQuery}" ({sortedDisplayItems.length})
               </span>
             ) : (
               folderPath.map((seg, i) => (
@@ -730,12 +775,17 @@ export const FilesApp: React.FC<{
             )}
           </div>
           <div className="flex items-center space-x-2">
+            {/* Floating Quick Upload Button */}
             <button
-              onClick={() => fileInputRef.current?.click()}
-              className="px-2.5 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-300 border border-cyan-500/30 flex items-center space-x-1.5 text-xs transition-colors"
+              onClick={() => {
+                soundEngine.playSfx('click');
+                fileInputRef.current?.click();
+              }}
+              className="relative px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white shadow-md shadow-cyan-500/25 hover:shadow-cyan-500/40 active:scale-95 transition-all flex items-center space-x-1.5 text-xs font-semibold cursor-pointer border border-cyan-300/30 group"
+              title="Quick Upload — Fast File Ingestion"
             >
-              <Upload className="w-3.5 h-3.5" />
-              <span>Upload</span>
+              <UploadCloud className="w-3.5 h-3.5 text-white animate-pulse group-hover:scale-110 transition-transform" />
+              <span>Quick Upload</span>
             </button>
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -750,66 +800,297 @@ export const FilesApp: React.FC<{
           </div>
         </div>
 
-        {/* Sorting Controls Bar */}
-        <div className="h-9 bg-white/[0.02] border-b border-white/10 px-4 flex items-center justify-between text-[11px] text-slate-300 shrink-0">
-          <div className="flex items-center space-x-2">
-            <span className="text-slate-400 flex items-center gap-1 font-medium">
-              <ArrowUpDown className="w-3.5 h-3.5" /> Sort by:
-            </span>
-            <select
-              value={sortField}
-              onChange={(e) => setSortField(e.target.value as SortField)}
-              className="bg-black/50 border border-white/15 rounded px-2 py-0.5 text-xs text-white focus:outline-none focus:border-cyan-400"
+        {/* Sorting & Layout Toolbar */}
+        <div className="h-10 bg-white/[0.02] border-b border-white/10 px-4 flex items-center justify-between text-[11px] text-slate-300 shrink-0">
+          <div className="flex items-center space-x-3">
+            {/* Sorting Dropdown */}
+            <div className="flex items-center space-x-2">
+              <span className="text-slate-400 flex items-center gap-1 font-medium">
+                <ArrowUpDown className="w-3.5 h-3.5 text-cyan-400" /> Sort by:
+              </span>
+              <select
+                value={`${sortField}-${sortOrder}`}
+                onChange={(e) => handleDropdownSortChange(e.target.value)}
+                className="bg-slate-900 border border-white/15 rounded-lg px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:border-cyan-400 cursor-pointer"
+              >
+                <option value="name-asc">Name (A to Z)</option>
+                <option value="name-desc">Name (Z to A)</option>
+                <option value="size-asc">Size (Smallest first)</option>
+                <option value="size-desc">Size (Largest first)</option>
+                <option value="modified-desc">Modified (Newest first)</option>
+                <option value="modified-asc">Modified (Oldest first)</option>
+              </select>
+            </div>
+
+            {/* Quick Order Flip Toggle Button */}
+            <button
+              onClick={() => {
+                soundEngine.playSfx('click');
+                setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+              }}
+              className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-cyan-300 border border-white/10 transition-colors flex items-center gap-1.5"
+              title="Toggle Sort Direction"
             >
-              <option value="name">Name</option>
-              <option value="size">Size</option>
-              <option value="modified">Modified Date</option>
-            </select>
+              {sortOrder === 'asc' ? (
+                <>
+                  <ArrowUp className="w-3.5 h-3.5" />
+                  <span>Ascending</span>
+                </>
+              ) : (
+                <>
+                  <ArrowDown className="w-3.5 h-3.5" />
+                  <span>Descending</span>
+                </>
+              )}
+            </button>
           </div>
-          <button
-            onClick={() => {
-              soundEngine.playSfx('click');
-              setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-            }}
-            className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-cyan-300 transition-colors flex items-center gap-1"
-            title="Toggle Sort Order"
-          >
-            <span>{sortOrder === 'asc' ? 'Ascending (A-Z)' : 'Descending (Z-A)'}</span>
-          </button>
+
+          {/* View Mode Toggle: List / Table vs Grid */}
+          <div className="flex items-center bg-black/40 p-0.5 rounded-lg border border-white/10">
+            <button
+              onClick={() => {
+                soundEngine.playSfx('click');
+                setViewMode('list');
+              }}
+              className={`p-1.5 rounded-md transition-colors ${
+                viewMode === 'list' ? 'bg-cyan-500/20 text-cyan-300' : 'text-slate-400 hover:text-white'
+              }`}
+              title="Table / List View with Clickable Column Headers"
+            >
+              <List className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => {
+                soundEngine.playSfx('click');
+                setViewMode('grid');
+              }}
+              className={`p-1.5 rounded-md transition-colors ${
+                viewMode === 'grid' ? 'bg-cyan-500/20 text-cyan-300' : 'text-slate-400 hover:text-white'
+              }`}
+              title="Card Grid View"
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
         {/* Desktop File Drop Zone Banner */}
         <div
-          onDragOver={handleDragOver}
+          onDragOver={(e) => handleDragOver(e, currentFolder.id)}
+          onDragEnter={(e) => handleDragEnter(e, currentFolder.id)}
+          onDragLeave={(e) => handleDragLeave(e, currentFolder.id)}
           onDrop={(e) => handleDropOnFolder(e, currentFolder.id)}
           onClick={() => fileInputRef.current?.click()}
-          className="mx-3 mt-3 p-2.5 border-2 border-dashed border-white/15 hover:border-cyan-500/50 rounded-xl bg-white/[0.02] hover:bg-cyan-500/[0.03] cursor-pointer flex items-center justify-center space-x-2 text-slate-400 hover:text-slate-200 transition-all text-xs shrink-0"
+          className={`mx-3 mt-3 p-2.5 border-2 border-dashed rounded-xl cursor-pointer flex items-center justify-center space-x-2 text-xs transition-all shrink-0 ${
+            dragOverFolderId === currentFolder.id
+              ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200 ring-2 ring-cyan-400/40 shadow-lg'
+              : 'border-white/15 hover:border-cyan-500/50 bg-white/[0.02] hover:bg-cyan-500/[0.03] text-slate-400 hover:text-slate-200'
+          }`}
         >
           <Upload className="w-4 h-4 text-cyan-400" />
           <span>
-            Drag & drop desktop files here or click to ingest into{' '}
-            <strong className="text-cyan-300">{currentFolder.name}</strong>
+            Drag & drop files between folders to move them, or drop from desktop to ingest into{' '}
+            <strong className="text-cyan-300 font-semibold">{currentFolder.name}</strong>
           </span>
         </div>
 
-        {/* Files Grid / List */}
+        {/* Files Area: List with Interactive Clickable Sort Headers or Grid */}
         <div className="flex-1 p-3 overflow-y-auto">
           {sortedDisplayItems.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-slate-500 text-xs">
               <Search className="w-8 h-8 mb-2 opacity-40" />
               <p>No matching files found.</p>
             </div>
+          ) : viewMode === 'list' ? (
+            /* Table / List View with Clickable Headers */
+            <div className="w-full flex flex-col">
+              {/* Table Column Headers with Click Handlers */}
+              <div className="grid grid-cols-12 gap-2 px-3 py-2 bg-white/[0.03] border-b border-white/10 text-[11px] font-semibold text-slate-400 rounded-lg mb-1 select-none">
+                {/* Name Header */}
+                <div
+                  onClick={() => handleHeaderSortClick('name')}
+                  className={`col-span-6 flex items-center gap-1.5 cursor-pointer hover:text-white transition-colors group ${
+                    sortField === 'name' ? 'text-cyan-300 font-bold' : ''
+                  }`}
+                  title="Click to sort by File Name"
+                >
+                  <span>Name</span>
+                  {sortField === 'name' ? (
+                    sortOrder === 'asc' ? (
+                      <ArrowUp className="w-3.5 h-3.5 text-cyan-400" />
+                    ) : (
+                      <ArrowDown className="w-3.5 h-3.5 text-cyan-400" />
+                    )
+                  ) : (
+                    <ArrowUpDown className="w-3 h-3 opacity-0 group-hover:opacity-60 transition-opacity" />
+                  )}
+                </div>
+
+                {/* Size Header */}
+                <div
+                  onClick={() => handleHeaderSortClick('size')}
+                  className={`col-span-2 flex items-center gap-1.5 cursor-pointer hover:text-white transition-colors group ${
+                    sortField === 'size' ? 'text-cyan-300 font-bold' : ''
+                  }`}
+                  title="Click to sort by File Size"
+                >
+                  <span>Size</span>
+                  {sortField === 'size' ? (
+                    sortOrder === 'asc' ? (
+                      <ArrowUp className="w-3.5 h-3.5 text-cyan-400" />
+                    ) : (
+                      <ArrowDown className="w-3.5 h-3.5 text-cyan-400" />
+                    )
+                  ) : (
+                    <ArrowUpDown className="w-3 h-3 opacity-0 group-hover:opacity-60 transition-opacity" />
+                  )}
+                </div>
+
+                {/* Modified Date Header */}
+                <div
+                  onClick={() => handleHeaderSortClick('modified')}
+                  className={`col-span-3 flex items-center gap-1.5 cursor-pointer hover:text-white transition-colors group ${
+                    sortField === 'modified' ? 'text-cyan-300 font-bold' : ''
+                  }`}
+                  title="Click to sort by Last Modified Date"
+                >
+                  <span>Modified</span>
+                  {sortField === 'modified' ? (
+                    sortOrder === 'asc' ? (
+                      <ArrowUp className="w-3.5 h-3.5 text-cyan-400" />
+                    ) : (
+                      <ArrowDown className="w-3.5 h-3.5 text-cyan-400" />
+                    )
+                  ) : (
+                    <ArrowUpDown className="w-3 h-3 opacity-0 group-hover:opacity-60 transition-opacity" />
+                  )}
+                </div>
+
+                {/* Actions Header */}
+                <div className="col-span-1 text-right pr-2">
+                  <span>Actions</span>
+                </div>
+              </div>
+
+              {/* Table Rows */}
+              <div className="space-y-1">
+                {sortedDisplayItems.map((item) => {
+                  if (item.type === 'folder') {
+                    const isDragTarget = dragOverFolderId === item.id;
+                    return (
+                      <div
+                        key={item.id}
+                        onDragOver={(e) => handleDragOver(e, item.id)}
+                        onDragEnter={(e) => handleDragEnter(e, item.id)}
+                        onDragLeave={(e) => handleDragLeave(e, item.id)}
+                        onDrop={(e) => handleDropOnFolder(e, item.id)}
+                        onClick={() => handleSelectFolder(item, [...folderPath, item.name])}
+                        className={`grid grid-cols-12 gap-2 px-3 py-2.5 rounded-xl cursor-pointer items-center transition-all group ${
+                          isDragTarget
+                            ? 'bg-cyan-500/25 border-2 border-cyan-400 ring-2 ring-cyan-400/40 text-cyan-200'
+                            : 'bg-white/5 border border-white/10 hover:border-cyan-500/50 hover:bg-white/[0.08]'
+                        }`}
+                        title="Click to open folder • Drop files here to move them inside"
+                      >
+                        <div className="col-span-6 flex items-center space-x-2.5 min-w-0">
+                          <FolderOpen className="w-4 h-4 text-amber-400 shrink-0 group-hover:scale-110 transition-transform" />
+                          <span className="text-xs font-medium text-slate-200 truncate">
+                            {highlightMatch(item.name, searchQuery)}
+                          </span>
+                        </div>
+                        <div className="col-span-2 text-[11px] text-slate-400">
+                          {(item as FolderItem).children.length} items
+                        </div>
+                        <div className="col-span-3 text-[11px] text-slate-400">
+                          Folder
+                        </div>
+                        <div className="col-span-1 text-right pr-2 text-slate-400 text-xs">
+                          →
+                        </div>
+                      </div>
+                    );
+                  } else {
+                    const fileItem = item as FileItem;
+                    const isSelected = selectedFile?.id === fileItem.id;
+                    const isDraggingThis = draggedFile?.id === fileItem.id;
+                    return (
+                      <div
+                        key={fileItem.id}
+                        draggable
+                        onDragStart={(e) => handleDragStart(e, fileItem, currentFolder.id)}
+                        onDragEnd={handleDragEnd}
+                        onClick={() => handleSelectFile(fileItem)}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleSelectFile(fileItem);
+                          setContextMenu({
+                            isOpen: true,
+                            x: e.clientX,
+                            y: e.clientY,
+                            file: fileItem,
+                          });
+                        }}
+                        className={`grid grid-cols-12 gap-2 px-3 py-2.5 rounded-xl cursor-grab active:cursor-grabbing items-center transition-all group border ${
+                          isDraggingThis
+                            ? 'opacity-40 scale-95 border-dashed border-cyan-400'
+                            : isSelected
+                            ? 'bg-cyan-950/50 border-cyan-500/60 shadow-sm'
+                            : 'bg-white/5 border-white/10 hover:border-white/25 hover:bg-white/[0.08]'
+                        }`}
+                        title="Drag to move to any folder in tree view • Right-click for Context Menu"
+                      >
+                        <div className="col-span-6 flex items-center space-x-2.5 min-w-0">
+                          <div className="p-1 rounded bg-white/5 shrink-0 group-hover:scale-110 transition-transform">
+                            {getFileIcon(fileItem.extension)}
+                          </div>
+                          <span className="text-xs font-medium text-slate-200 truncate">
+                            {highlightMatch(fileItem.name, searchQuery)}
+                          </span>
+                        </div>
+                        <div className="col-span-2 text-[11px] text-slate-400 font-mono">
+                          {fileItem.size}
+                        </div>
+                        <div className="col-span-3 text-[11px] text-slate-400">
+                          {fileItem.modified}
+                        </div>
+                        <div className="col-span-1 text-right flex items-center justify-end space-x-1">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDownload(fileItem);
+                            }}
+                            className="p-1 hover:bg-white/15 rounded text-slate-400 hover:text-cyan-300 transition-colors"
+                            title={`Download ${fileItem.name}`}
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+                })}
+              </div>
+            </div>
           ) : (
+            /* Card Grid View */
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {sortedDisplayItems.map((item) => {
                 if (item.type === 'folder') {
+                  const isDragTarget = dragOverFolderId === item.id;
                   return (
                     <div
                       key={item.id}
-                      onDragOver={handleDragOver}
+                      onDragOver={(e) => handleDragOver(e, item.id)}
+                      onDragEnter={(e) => handleDragEnter(e, item.id)}
+                      onDragLeave={(e) => handleDragLeave(e, item.id)}
                       onDrop={(e) => handleDropOnFolder(e, item.id)}
                       onClick={() => handleSelectFolder(item, [...folderPath, item.name])}
-                      className="p-3 rounded-xl bg-white/5 border border-white/10 hover:border-cyan-500/50 cursor-pointer flex items-center space-x-3 transition-all group"
+                      className={`p-3 rounded-xl cursor-pointer flex items-center space-x-3 transition-all group border ${
+                        isDragTarget
+                          ? 'bg-cyan-500/25 border-cyan-400 ring-2 ring-cyan-400/40 text-cyan-200'
+                          : 'bg-white/5 border-white/10 hover:border-cyan-500/50'
+                      }`}
                     >
                       <FolderOpen className="w-6 h-6 text-amber-400 group-hover:scale-110 transition-transform" />
                       <div>
@@ -825,15 +1106,18 @@ export const FilesApp: React.FC<{
                 } else {
                   const isSelected = selectedFile?.id === item.id;
                   const fileItem = item as FileItem;
+                  const isDraggingThis = draggedFile?.id === fileItem.id;
                   return (
                     <div
                       key={fileItem.id}
                       draggable
-                      onDragStart={(e) => handleDragStart(e, fileItem)}
+                      onDragStart={(e) => handleDragStart(e, fileItem, currentFolder.id)}
+                      onDragEnd={handleDragEnd}
                       onClick={() => handleSelectFile(fileItem)}
                       onContextMenu={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
+                        handleSelectFile(fileItem);
                         setContextMenu({
                           isOpen: true,
                           x: e.clientX,
@@ -842,10 +1126,13 @@ export const FilesApp: React.FC<{
                         });
                       }}
                       className={`p-3 rounded-xl border cursor-grab active:cursor-grabbing flex items-center justify-between transition-all group ${
-                        isSelected
+                        isDraggingThis
+                          ? 'opacity-40 scale-95 border-dashed border-cyan-400'
+                          : isSelected
                           ? 'bg-cyan-950/40 border-cyan-500/50'
                           : 'bg-white/5 border-white/10 hover:border-white/20'
                       }`}
+                      title="Drag to move file • Right-click for Context Menu"
                     >
                       <div className="flex items-center space-x-3 min-w-0">
                         <div className="p-2 rounded-lg bg-white/5 group-hover:scale-110 transition-transform shrink-0">
@@ -882,7 +1169,7 @@ export const FilesApp: React.FC<{
       </div>
 
       {/* Right: File Preview Pane */}
-      <div className="w-80 sm:w-96 bg-slate-900/90 flex flex-col shrink-0 select-text">
+      <div className="w-80 sm:w-96 bg-slate-900/90 flex flex-col shrink-0 select-text border-l border-white/10">
         <div className="h-10 bg-white/5 border-b border-white/10 px-4 flex items-center justify-between text-xs font-semibold text-slate-200 shrink-0">
           <span className="flex items-center gap-1.5">
             <Info className="w-3.5 h-3.5 text-cyan-400" />
@@ -897,7 +1184,7 @@ export const FilesApp: React.FC<{
                 className="p-1.5 hover:bg-white/10 rounded text-slate-300 hover:text-white transition-colors"
                 title="Rename File"
               >
-                <Edit3 className="w-3.5 h-3.5" />
+                <Edit3 className="w-3.5 h-3.5 text-amber-400" />
               </button>
               <button
                 onClick={() => handleDeleteFile(selectedFile.id)}
@@ -929,10 +1216,33 @@ export const FilesApp: React.FC<{
               </p>
             </div>
 
-            {/* Code / Text Preview */}
-            <div className="flex-1 bg-black/60 border border-white/10 rounded-xl p-3 font-mono text-[11px] text-emerald-300 overflow-y-auto leading-relaxed whitespace-pre-wrap">
-              {selectedFile.content}
-            </div>
+            {/* Code / Text / Image Preview */}
+            {['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(selectedFile.extension.toLowerCase()) ? (
+              <div className="flex-1 bg-black/60 border border-white/10 rounded-xl p-4 flex flex-col items-center justify-center overflow-hidden">
+                {selectedFile.content.startsWith('data:image') || selectedFile.content.startsWith('http') || selectedFile.content.startsWith('/') ? (
+                  <img
+                    src={selectedFile.content}
+                    alt={selectedFile.name}
+                    className="max-h-56 max-w-full rounded-lg object-contain shadow-lg border border-white/10"
+                  />
+                ) : (
+                  <div className="flex flex-col items-center justify-center text-center p-4 space-y-2">
+                    <div className="p-3 rounded-2xl bg-pink-500/10 border border-pink-500/30 text-pink-400">
+                      <ImageIcon className="w-8 h-8" />
+                    </div>
+                    <p className="text-xs text-slate-300 font-medium">{selectedFile.name}</p>
+                    <p className="text-[10px] text-slate-400 font-mono">Image Binary Asset ({selectedFile.size})</p>
+                    <div className="max-h-28 w-full bg-black/40 p-2 rounded-lg font-mono text-[10px] text-slate-400 overflow-y-auto">
+                      {selectedFile.content.slice(0, 200)}...
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex-1 bg-black/60 border border-white/10 rounded-xl p-3 font-mono text-[11px] text-emerald-300 overflow-y-auto leading-relaxed whitespace-pre-wrap">
+                {selectedFile.content}
+              </div>
+            )}
           </div>
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center p-6 text-center text-slate-500 text-xs">
@@ -942,69 +1252,104 @@ export const FilesApp: React.FC<{
         )}
       </div>
 
-      {/* Context Menu Popup */}
+      {/* Context Menu Popup with Quick Access to Download, Rename, Delete */}
       {contextMenu.isOpen && contextMenu.file && (
         <div
-          style={{ top: contextMenu.y, left: contextMenu.x }}
-          className="absolute z-50 w-44 bg-slate-900 border border-white/15 rounded-xl shadow-2xl py-1.5 text-xs text-slate-200 select-none backdrop-blur-xl"
+          ref={contextMenuRef}
+          style={{
+            top: Math.min(contextMenu.y, window.innerHeight - 180),
+            left: Math.min(contextMenu.x, window.innerWidth - 220),
+          }}
+          className="fixed z-[200] w-48 bg-slate-900/95 border border-white/20 rounded-xl shadow-2xl py-1.5 text-xs text-slate-200 select-none backdrop-blur-xl animate-in fade-in zoom-in-95 duration-100"
+          onClick={(e) => e.stopPropagation()}
         >
-          <div className="px-3 py-1.5 text-[10px] font-semibold text-slate-400 border-b border-white/10 truncate">
-            {contextMenu.file.name}
+          {/* Header with filename */}
+          <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-300 border-b border-white/10 flex items-center gap-2 truncate">
+            {getFileIcon(contextMenu.file.extension)}
+            <span className="truncate">{contextMenu.file.name}</span>
           </div>
-          <button
-            onClick={() => {
-              if (contextMenu.file) handleDownload(contextMenu.file);
-              setContextMenu({ isOpen: false, x: 0, y: 0, file: null });
-            }}
-            className="w-full flex items-center space-x-2 px-3 py-2 hover:bg-cyan-500/20 hover:text-cyan-300 transition-colors text-left"
-          >
-            <Download className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Download</span>
-          </button>
-          <button
-            onClick={() => {
-              if (contextMenu.file) {
-                setRenameModal({ isOpen: true, file: contextMenu.file, newName: contextMenu.file.name });
-              }
-              setContextMenu({ isOpen: false, x: 0, y: 0, file: null });
-            }}
-            className="w-full flex items-center space-x-2 px-3 py-2 hover:bg-white/10 transition-colors text-left"
-          >
-            <Edit3 className="w-3.5 h-3.5 text-amber-400" />
-            <span>Rename</span>
-          </button>
-          <button
-            onClick={() => {
-              if (contextMenu.file) {
-                handleDeleteFile(contextMenu.file.id);
-              }
-              setContextMenu({ isOpen: false, x: 0, y: 0, file: null });
-            }}
-            className="w-full flex items-center space-x-2 px-3 py-2 hover:bg-rose-500/20 hover:text-rose-300 transition-colors text-left border-t border-white/10 text-rose-400"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Delete</span>
-          </button>
+
+          <div className="py-1">
+            {/* Download Option */}
+            <button
+              onClick={() => {
+                if (contextMenu.file) handleDownload(contextMenu.file);
+                setContextMenu({ isOpen: false, x: 0, y: 0, file: null });
+              }}
+              className="w-full flex items-center space-x-2.5 px-3 py-2 hover:bg-cyan-500/20 hover:text-cyan-300 transition-colors text-left group"
+            >
+              <Download className="w-3.5 h-3.5 text-cyan-400 group-hover:scale-110 transition-transform" />
+              <span className="font-medium">Download</span>
+            </button>
+
+            {/* Rename Option */}
+            <button
+              onClick={() => {
+                if (contextMenu.file) {
+                  setRenameModal({
+                    isOpen: true,
+                    file: contextMenu.file,
+                    newName: contextMenu.file.name,
+                  });
+                }
+                setContextMenu({ isOpen: false, x: 0, y: 0, file: null });
+              }}
+              className="w-full flex items-center space-x-2.5 px-3 py-2 hover:bg-amber-500/20 hover:text-amber-300 transition-colors text-left group"
+            >
+              <Edit3 className="w-3.5 h-3.5 text-amber-400 group-hover:scale-110 transition-transform" />
+              <span className="font-medium">Rename</span>
+            </button>
+
+            <div className="my-1 border-t border-white/10" />
+
+            {/* Delete Option */}
+            <button
+              onClick={() => {
+                if (contextMenu.file) {
+                  handleDeleteFile(contextMenu.file.id);
+                }
+                setContextMenu({ isOpen: false, x: 0, y: 0, file: null });
+              }}
+              className="w-full flex items-center space-x-2.5 px-3 py-2 hover:bg-rose-500/20 hover:text-rose-300 transition-colors text-left text-rose-400 group"
+            >
+              <Trash2 className="w-3.5 h-3.5 group-hover:scale-110 transition-transform" />
+              <span className="font-medium">Delete</span>
+            </button>
+          </div>
         </div>
       )}
 
       {/* Rename Modal */}
       {renameModal.isOpen && (
-        <div className="absolute inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[250] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-sm bg-slate-900 border border-white/15 rounded-2xl p-5 shadow-2xl space-y-4">
-            <h3 className="text-sm font-bold text-white">Rename File</h3>
-            <input
-              type="text"
-              value={renameModal.newName}
-              onChange={(e) => setRenameModal({ ...renameModal, newName: e.target.value })}
-              className="w-full bg-black/50 border border-white/20 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono"
-              autoFocus
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') handleRenameSubmit();
-                if (e.key === 'Escape') setRenameModal({ isOpen: false, file: null, newName: '' });
-              }}
-            />
-            <div className="flex justify-end space-x-2">
+            <div className="flex items-center justify-between pb-2 border-b border-white/10">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <Edit3 className="w-4 h-4 text-amber-400" />
+                Rename File
+              </h3>
+              <button
+                onClick={() => setRenameModal({ isOpen: false, file: null, newName: '' })}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div>
+              <label className="text-[11px] text-slate-400 block mb-1">New file name</label>
+              <input
+                type="text"
+                value={renameModal.newName}
+                onChange={(e) => setRenameModal({ ...renameModal, newName: e.target.value })}
+                className="w-full bg-black/50 border border-white/20 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono"
+                autoFocus
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleRenameSubmit();
+                  if (e.key === 'Escape') setRenameModal({ isOpen: false, file: null, newName: '' });
+                }}
+              />
+            </div>
+            <div className="flex justify-end space-x-2 pt-1">
               <button
                 onClick={() => setRenameModal({ isOpen: false, file: null, newName: '' })}
                 className="px-4 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs text-slate-300 transition-colors"
@@ -1013,9 +1358,10 @@ export const FilesApp: React.FC<{
               </button>
               <button
                 onClick={handleRenameSubmit}
-                className="px-4 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-xs font-semibold text-white transition-colors"
+                className="px-4 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-xs font-semibold text-white transition-colors flex items-center gap-1.5 shadow-md shadow-cyan-600/20"
               >
-                Save
+                <Check className="w-3.5 h-3.5" />
+                <span>Save</span>
               </button>
             </div>
           </div>

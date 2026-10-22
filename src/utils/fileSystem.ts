@@ -2,7 +2,7 @@ export interface FileItem {
   id: string;
   name: string;
   type: 'file';
-  extension: 'md' | 'ts' | 'json' | 'txt' | 'js' | 'png' | 'html';
+  extension: 'md' | 'ts' | 'json' | 'txt' | 'js' | 'png' | 'html' | 'css' | 'py' | string;
   size: string;
   modified: string;
   content: string;
@@ -73,6 +73,90 @@ export function runGameLoop(engine: GameEngine, ctx: CanvasRenderingContext2D) {
   }
   requestAnimationFrame(step);
 }`,
+        },
+        {
+          id: 'p4',
+          name: 'AppStyles.css',
+          type: 'file',
+          extension: 'css',
+          size: '1.9 KB',
+          modified: 'Today, 11:20 AM',
+          content: `/* Labs OS Acrylic Surface Styles */
+:root {
+  --neon-cyan: #06b6d4;
+  --neon-amber: #f59e0b;
+  --glass-blur: blur(16px);
+}
+
+.acrylic-card {
+  backdrop-filter: var(--glass-blur);
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.acrylic-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 15px 35px -8px rgba(6, 182, 212, 0.25);
+}`,
+        },
+        {
+          id: 'p5',
+          name: 'index.html',
+          type: 'file',
+          extension: 'html',
+          size: '1.2 KB',
+          modified: 'Today, 11:25 AM',
+          content: `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Google Labs OS Applet Shell</title>
+    <link rel="stylesheet" href="./AppStyles.css" />
+  </head>
+  <body class="bg-slate-950 text-slate-100 antialiased font-sans">
+    <div id="root" class="w-full h-full min-h-screen"></div>
+  </body>
+</html>`,
+        },
+        {
+          id: 'p6',
+          name: 'SpriteSheet.png',
+          type: 'file',
+          extension: 'png',
+          size: '24.5 KB',
+          modified: 'Yesterday',
+          content: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" fill="%230f172a" rx="12"/><circle cx="32" cy="32" r="18" fill="%2306b6d4"/><path d="M24 32 L40 32 M32 24 L32 40" stroke="%23ffffff" stroke-width="4" stroke-linecap="round"/></svg>',
+        },
+        {
+          id: 'p7',
+          name: 'NeuralPathfinder.py',
+          type: 'file',
+          extension: 'py',
+          size: '3.1 KB',
+          modified: 'Today, 11:32 AM',
+          content: `# Labs OS Neural A* Pathfinding Agent
+import math
+from typing import List, Tuple, Dict
+
+class NeuralPathfinder:
+    def __init__(self, grid_size: Tuple[int, int] = (64, 64)):
+        self.grid_size = grid_size
+        self.cost_map: Dict[Tuple[int, int], float] = {}
+
+    def heuristic(self, a: Tuple[int, int], b: Tuple[int, int]) -> float:
+        return math.hypot(b[0] - a[0], b[1] - a[1])
+
+    def solve(self, start: Tuple[int, int], goal: Tuple[int, int]) -> List[Tuple[int, int]]:
+        print(f"[PATHFINDER] Computing optimal vector from {start} to {goal}...")
+        return [start, goal]
+
+if __name__ == "__main__":
+    solver = NeuralPathfinder()
+    path = solver.solve((0, 0), (32, 32))
+    print(f"Optimal trajectory resolved: {path}")`,
         },
       ],
     },
@@ -254,7 +338,7 @@ LOG_LEVEL=verbose`,
   ],
 };
 
-const FS_STORAGE_KEY = 'labs_virtual_fs_v1';
+const FS_STORAGE_KEY = 'labs_virtual_fs_v2';
 
 export function getVirtualFileSystem(): FolderItem {
   try {

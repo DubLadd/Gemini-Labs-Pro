@@ -33,6 +33,13 @@ import {
   RefreshCw,
   Wifi,
   CheckCircle2,
+  Network,
+  GitBranch,
+  Share2,
+  Box,
+  Cpu,
+  FileCode,
+  Columns2,
 } from 'lucide-react';
 import {
   MiniAppDefinition,
@@ -49,6 +56,8 @@ import {
   cacheMiniAppOffline,
   isMiniAppCachedOffline,
   cacheAllMiniAppsOffline,
+  rollbackMiniAppVersion,
+  VersionSnapshot,
 } from '../../utils/miniAppStore';
 import { unpackGameZip, adaptCodeToPlaygroundEngine } from './arcade/zipUtils';
 import { DEFAULT_SPRITES, INITIAL_TILEMAP } from './arcade/defaults';
@@ -69,9 +78,14 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
   const [selectedAppId, setSelectedAppId] = useState<string>(initialAppId || getActiveMiniAppId());
   const [viewMode, setViewMode] = useState<'player' | 'hub'>('player');
 
-  // Search & Filter in Hub
+  // Dual App Mode & Asset Inspector States
+  const [isDualMode, setIsDualMode] = useState<boolean>(false);
+  const [selectedAppId2, setSelectedAppId2] = useState<string>(apps[1]?.id || apps[0]?.id);
+  const [showAssetInspector, setShowAssetInspector] = useState<boolean>(false);
+
+  // Search & Filter in Hub (added 'history' tab)
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeFilter, setActiveFilter] = useState<'all' | 'pinned' | 'spck' | 'upgraded'>('all');
+  const [activeFilter, setActiveFilter] = useState<'all' | 'pinned' | 'spck' | 'upgraded' | 'history'>('all');
 
   // Player & Engine States
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
@@ -80,7 +94,7 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
   const [currentScore, setCurrentScore] = useState<number>(0);
   const [lives, setLives] = useState<number>(3);
 
-  // Upgrade Panel State ("Maybe later we do some upgrades")
+  // Upgrade Panel State
   const [showUpgradeDrawer, setShowUpgradeDrawer] = useState<boolean>(false);
   const [customUpgradePrompt, setCustomUpgradePrompt] = useState<string>('');
   const [isUpgrading, setIsUpgrading] = useState<boolean>(false);
@@ -90,11 +104,18 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
   const [isUploadingZip, setIsUploadingZip] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Canvas and loop refs
+  // Canvas and loop refs for App 1
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const animationFrameRef = useRef<number | null>(null);
   const lastTimeRef = useRef<number>(0);
   const engineRef = useRef<any>(null);
+
+  // Canvas and loop refs for App 2 (Dual Mode)
+  const canvasRef2 = useRef<HTMLCanvasElement>(null);
+  const animationFrameRef2 = useRef<number | null>(null);
+  const lastTimeRef2 = useRef<number>(0);
+  const engineRef2 = useRef<any>(null);
+
   const keysRef = useRef<Record<string, boolean>>({});
   const padRef = useRef({
     left: false,
@@ -108,10 +129,12 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
   });
 
   const [scriptError, setScriptError] = useState<string | null>(null);
+  const [scriptError2, setScriptError2] = useState<string | null>(null);
   const [offlineCount, setOfflineCount] = useState<number>(0);
   const [isCachingOffline, setIsCachingOffline] = useState<boolean>(false);
 
   const currentApp = apps.find((a) => a.id === selectedAppId) || apps[0];
+  const currentApp2 = apps.find((a) => a.id === selectedAppId2) || apps[1] || apps[0];
 
   // Refresh apps list when store updates
   useEffect(() => {
@@ -192,12 +215,12 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
   }, [isMuted]);
 
   // Particle emission helper
-  const spawnParticles = useCallback((x: number, y: number, count: number, color: string) => {
-    if (!engineRef.current) return;
+  const spawnParticles = useCallback((engRef: React.MutableRefObject<any>, x: number, y: number, count: number, color: string) => {
+    if (!engRef.current) return;
     for (let i = 0; i < count; i++) {
       const angle = Math.random() * Math.PI * 2;
       const speed = 50 + Math.random() * 200;
-      engineRef.current.particles.push({
+      engRef.current.particles.push({
         x,
         y,
         vx: Math.cos(angle) * speed,
@@ -211,12 +234,10 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
   }, []);
 
   // Compile user game code cleanly with error isolation
-  const compiledGame = useMemo(() => {
-    const rawCode = currentApp?.code;
+  const compileCode = (rawCode: string) => {
     if (!rawCode || typeof rawCode !== 'string' || !rawCode.trim()) {
-      return { init: undefined, update: undefined, render: undefined, error: 'No code provided for mini app' };
+      return { init: undefined, update: undefined, render: undefined, error: 'No code provided' };
     }
-
     let cleanCode = rawCode.trim();
     if (cleanCode.startsWith('```')) {
       cleanCode = cleanCode.replace(/^```(?:javascript|js|ts)?\n?/i, '').replace(/\n?```$/i, '').trim();
@@ -227,7 +248,6 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
         cleanCode = scriptMatch[1].trim();
       }
     }
-
     try {
       const factory = new Function(`
         ${cleanCode}
@@ -238,26 +258,18 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
         };
       `);
       const result = factory();
-      return {
-        init: result.init,
-        update: result.update,
-        render: result.render,
-        error: null as string | null,
-      };
+      return { init: result.init, update: result.update, render: result.render, error: null };
     } catch (err: any) {
-      return {
-        init: undefined,
-        update: undefined,
-        render: undefined,
-        error: err?.message || 'Syntax error in mini app script',
-      };
+      return { init: undefined, update: undefined, render: undefined, error: err?.message || 'Syntax error' };
     }
-  }, [currentApp?.code]);
+  };
 
-  // Initialize engine instance
+  const compiledGame = useMemo(() => compileCode(currentApp?.code), [currentApp?.code]);
+  const compiledGame2 = useMemo(() => compileCode(currentApp2?.code), [currentApp2?.code]);
+
+  // Initialize engine instance 1
   const initEngine = useCallback(() => {
     if (!currentApp) return;
-
     if (compiledGame.error) {
       setScriptError(compiledGame.error);
     } else {
@@ -277,15 +289,7 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
       paused: false,
       shake: 0,
       particles: [] as any[],
-      params: {
-        playerSpeed: 1.2,
-        difficulty: 1.0,
-        lives: 3,
-        fireRate: 1.0,
-        particleDensity: 'high',
-        colorTheme: 'cyber-neon',
-        screenShake: true,
-      },
+      params: { playerSpeed: 1.2, difficulty: 1.0, lives: 3, fireRate: 1.0 },
       addScore: (pts: number) => {
         engineInstance.score += pts;
         setCurrentScore(engineInstance.score);
@@ -302,9 +306,8 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
       },
       playSound: (type: string) => playSfx(type),
       playCustomSfx: (type: string) => playSfx(type),
-      spawnParticles: (x: number, y: number, count: number, color: string) => spawnParticles(x, y, count, color),
-      spawnSparks: (x: number, y: number, count: number, color: string) => spawnParticles(x, y, count, color),
-      spawnCustomEmitter: (id: string, x: number, y: number) => spawnParticles(x, y, 16, '#38bdf8'),
+      spawnParticles: (x: number, y: number, count: number, color: string) => spawnParticles(engineRef, x, y, count, color),
+      spawnSparks: (x: number, y: number, count: number, color: string) => spawnParticles(engineRef, x, y, count, color),
       triggerShake: (amt: number) => {
         engineInstance.shake = Math.min(25, (engineInstance.shake || 0) + (amt || 4));
       },
@@ -318,7 +321,7 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
         const spr = DEFAULT_SPRITES.find((s) => s.id === name || s.name === name);
         if (spr && spr.frames && spr.frames[0]) {
           const frame = spr.frames[0];
-          const size = opts.size || (opts.scale ? 2 * opts.scale : 2);
+          const size = opts.size || 2;
           ctx.save();
           ctx.translate(x, y);
           if (opts.facing < 0) ctx.scale(-1, 1);
@@ -342,8 +345,7 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
         const ts = INITIAL_TILEMAP.tileSize || 25;
         for (let r = 0; r < INITIAL_TILEMAP.rows; r++) {
           for (let c = 0; c < INITIAL_TILEMAP.cols; c++) {
-            const id = INITIAL_TILEMAP.grid[r]?.[c];
-            if (id === 1) {
+            if (INITIAL_TILEMAP.grid[r]?.[c] === 1) {
               ctx.fillStyle = '#1e293b';
               ctx.fillRect(c * ts, r * ts, ts, ts);
             }
@@ -360,36 +362,80 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
         for (let r = topRow; r <= bottomRow; r++) {
           for (let c = leftCol; c <= rightCol; c++) {
             if (r < 0 || r >= INITIAL_TILEMAP.rows || c < 0 || c >= INITIAL_TILEMAP.cols) return true;
-            const id = INITIAL_TILEMAP.grid[r]?.[c];
-            if (solidIds.includes(id)) return true;
+            if (solidIds.includes(INITIAL_TILEMAP.grid[r]?.[c])) return true;
           }
         }
         return false;
       },
       time: 0,
-      timeScale: 1.0,
-      debug: { godMode: false, hitboxes: false, timeScale: 1.0 },
     };
 
     engineRef.current = engineInstance;
     setCurrentScore(0);
     setLives(3);
 
-    // Safely execute compiled user code init()
     if (compiledGame.init) {
       try {
         compiledGame.init(engineInstance);
       } catch (err: any) {
-        console.warn('Mini App Init warning:', err);
-        setScriptError(err?.message || 'Error occurred during game init()');
+        setScriptError(err?.message || 'Error during init()');
       }
     }
   }, [currentApp, compiledGame, playSfx, spawnParticles]);
 
-  // Restart Game
+  // Initialize engine instance 2 (Dual Mode)
+  const initEngine2 = useCallback(() => {
+    if (!currentApp2) return;
+    if (compiledGame2.error) {
+      setScriptError2(compiledGame2.error);
+    } else {
+      setScriptError2(null);
+    }
+
+    const engineInstance2: any = {
+      width: 700,
+      height: 525,
+      keys: keysRef.current,
+      pad: padRef.current,
+      score: 0,
+      lives: 3,
+      level: 1,
+      gameOver: false,
+      victory: false,
+      paused: false,
+      shake: 0,
+      particles: [] as any[],
+      params: { playerSpeed: 1.2, difficulty: 1.0, lives: 3, fireRate: 1.0 },
+      addScore: (pts: number) => { engineInstance2.score += pts; },
+      loseLife: () => {
+        engineInstance2.lives = Math.max(0, engineInstance2.lives - 1);
+        if (engineInstance2.lives <= 0) engineInstance2.gameOver = true;
+      },
+      playSound: (type: string) => playSfx(type),
+      playCustomSfx: (type: string) => playSfx(type),
+      spawnParticles: (x: number, y: number, count: number, color: string) => spawnParticles(engineRef2, x, y, count, color),
+      spawnSparks: (x: number, y: number, count: number, color: string) => spawnParticles(engineRef2, x, y, count, color),
+      triggerShake: (amt: number) => { engineInstance2.shake = Math.min(25, (engineInstance2.shake || 0) + (amt || 4)); },
+      sprites: DEFAULT_SPRITES,
+      tilemap: INITIAL_TILEMAP,
+      time: 0,
+    };
+
+    engineRef2.current = engineInstance2;
+
+    if (compiledGame2.init) {
+      try {
+        compiledGame2.init(engineInstance2);
+      } catch (err: any) {
+        setScriptError2(err?.message || 'Error during init()');
+      }
+    }
+  }, [currentApp2, compiledGame2, playSfx, spawnParticles]);
+
   const handleRestart = () => {
     soundEngine.playSfx('click');
     initEngine();
+    if (isDualMode) initEngine2();
   };
 
   // Keyboard Event Listeners
@@ -416,9 +462,9 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
-  }, [updateKeyAndPad]);
+  }, [updateKeyAndPad, isDualMode]);
 
-  // Game Loop
+  // Game Loop App 1
   useEffect(() => {
     if (viewMode !== 'player') return;
     initEngine();
@@ -444,86 +490,62 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
         const ctx = canvas.getContext('2d');
         if (ctx) {
           ctx.save();
-          // Shake handling
           if (engine.shake > 0) {
             const sx = (Math.random() - 0.5) * engine.shake;
             const sy = (Math.random() - 0.5) * engine.shake;
             ctx.translate(sx, sy);
-            engine.shake = Math.max(0, engine.shake - dt * 25);
+            engine.shake *= 0.9;
+            if (engine.shake < 0.5) engine.shake = 0;
           }
 
           if (isPlaying && !engine.gameOver) {
             engine.time += dt;
-
-            // Execute compiled update(engine, dt)
             if (compiledGame.update) {
               try {
                 compiledGame.update(engine, dt);
               } catch (err: any) {
-                // Throttled warning
+                // Ignore frame update exception
               }
             }
 
-            // Update particles
             for (let i = engine.particles.length - 1; i >= 0; i--) {
               const p = engine.particles[i];
               p.x += p.vx * dt;
               p.y += p.vy * dt;
               p.life -= dt;
-              if (p.life <= 0) {
-                engine.particles.splice(i, 1);
-              }
+              if (p.life <= 0) engine.particles.splice(i, 1);
             }
           }
 
-          // Execute compiled render(engine, ctx)
           if (compiledGame.render) {
             try {
               compiledGame.render(engine, ctx);
-            } catch (err) {
-              // Draw fallback background
-              ctx.fillStyle = '#090d16';
+            } catch (err: any) {
+              ctx.fillStyle = '#0f172a';
               ctx.fillRect(0, 0, 700, 525);
             }
-          } else {
-            // Default background if render not declared
-            ctx.fillStyle = '#090d16';
-            ctx.fillRect(0, 0, 700, 525);
-            ctx.fillStyle = '#38bdf8';
-            ctx.font = '14px monospace';
-            ctx.textAlign = 'center';
-            ctx.fillText(currentApp.title, 350, 240);
-            ctx.fillStyle = '#94a3b8';
-            ctx.font = '12px monospace';
-            ctx.fillText('Game Engine Active - Running in Standalone Mode', 350, 270);
           }
 
-          // Render active particles
           for (const p of engine.particles) {
             ctx.save();
             ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
             ctx.fillStyle = p.color;
-            ctx.shadowColor = p.color;
-            ctx.shadowBlur = 6;
             ctx.beginPath();
             ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
             ctx.fill();
             ctx.restore();
           }
 
-          // Game Over overlay
           if (engine.gameOver) {
-            ctx.save();
             ctx.fillStyle = 'rgba(2, 6, 23, 0.85)';
             ctx.fillRect(0, 0, 700, 525);
-            ctx.font = 'bold 36px monospace';
+            ctx.font = 'bold 32px monospace';
             ctx.fillStyle = '#ef4444';
             ctx.textAlign = 'center';
             ctx.fillText('MISSION FAILED', 350, 240);
-            ctx.font = '16px monospace';
+            ctx.font = '14px monospace';
             ctx.fillStyle = '#94a3b8';
-            ctx.fillText('Press [R] to Restart Floor or Click Restart Button', 350, 280);
-            ctx.restore();
+            ctx.fillText('Press [R] to Restart Floor', 350, 280);
           }
 
           ctx.restore();
@@ -539,6 +561,71 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
       if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
     };
   }, [currentApp, compiledGame, isPlaying, viewMode, initEngine]);
+
+  // Game Loop App 2 (Dual Mode)
+  useEffect(() => {
+    if (viewMode !== 'player' || !isDualMode) return;
+    initEngine2();
+
+    const loop2 = (timestamp: number) => {
+      const dt = Math.min(0.08, (timestamp - (lastTimeRef2.current || timestamp)) / 1000);
+      lastTimeRef2.current = timestamp;
+
+      const canvas2 = canvasRef2.current;
+      const engine2 = engineRef2.current;
+
+      if (canvas2 && engine2) {
+        const ctx2 = canvas2.getContext('2d');
+        if (ctx2) {
+          ctx2.save();
+          if (isPlaying && !engine2.gameOver) {
+            engine2.time += dt;
+            if (compiledGame2.update) {
+              try {
+                compiledGame2.update(engine2, dt);
+              } catch {}
+            }
+            for (let i = engine2.particles.length - 1; i >= 0; i--) {
+              const p = engine2.particles[i];
+              p.x += p.vx * dt;
+              p.y += p.vy * dt;
+              p.life -= dt;
+              if (p.life <= 0) engine2.particles.splice(i, 1);
+            }
+          }
+
+          if (compiledGame2.render) {
+            try {
+              compiledGame2.render(engine2, ctx2);
+            } catch {
+              ctx2.fillStyle = '#0f172a';
+              ctx2.fillRect(0, 0, 700, 525);
+            }
+          }
+
+          for (const p of engine2.particles) {
+            ctx2.save();
+            ctx2.globalAlpha = Math.max(0, p.life / p.maxLife);
+            ctx2.fillStyle = p.color;
+            ctx2.beginPath();
+            ctx2.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+            ctx2.fill();
+            ctx2.restore();
+          }
+
+          ctx2.restore();
+        }
+      }
+
+      animationFrameRef2.current = requestAnimationFrame(loop2);
+    };
+
+    animationFrameRef2.current = requestAnimationFrame(loop2);
+
+    return () => {
+      if (animationFrameRef2.current) cancelAnimationFrame(animationFrameRef2.current);
+    };
+  }, [currentApp2, compiledGame2, isPlaying, viewMode, isDualMode, initEngine2]);
 
   // Apply Upgrade Handler
   const handleApplyUpgrade = (presetName: string, customText?: string) => {
@@ -591,12 +678,6 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
           isPinnedToDesktop: true,
           tags: ['SPCK Port', 'ZIP', 'Imported'],
           author: 'Unpacked Package',
-          packageInfo: {
-            originalZipName: file.name,
-            entryFile: res.detectedMainFile,
-            filesCount: res.fileList.length,
-            spckEngine: true,
-          },
         };
         saveMiniApp(newMiniApp);
         setSelectedAppId(newMiniApp.id);
@@ -606,41 +687,8 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
         if (onShowToast) {
           onShowToast('Mini App Installed!', `Installed "${newMiniApp.title}" from ${file.name}.`, 'success');
         }
-      } else {
-        // Single code file
-        const reader = new FileReader();
-        reader.onload = (e) => {
-          const raw = (e.target?.result as string) || '';
-          const title = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
-          const adapted = adaptCodeToPlaygroundEngine(raw, title);
-          const newMiniApp: MiniAppDefinition = {
-            id: `custom-${Date.now().toString(36)}`,
-            title,
-            shortTitle: title.slice(0, 16),
-            version: '1.0.0',
-            genre: 'Custom',
-            icon: 'FileCode',
-            color: 'from-pink-500 via-rose-600 to-amber-500',
-            description: `Imported from ${file.name}.`,
-            code: adapted,
-            upgradesApplied: ['Single Source File Import'],
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            isPinnedToDesktop: true,
-            tags: ['Custom', 'Imported'],
-          };
-          saveMiniApp(newMiniApp);
-          setSelectedAppId(newMiniApp.id);
-          setActiveMiniAppId(newMiniApp.id);
-          setViewMode('player');
-          soundEngine.playSfx('success');
-          if (onShowToast) {
-            onShowToast('Mini App Installed!', `Loaded ${title} into Mini Apps.`, 'success');
-          }
-        };
-        reader.readAsText(file);
       }
-    } catch (err: any) {
+    } catch {
       if (onShowToast) onShowToast('Install Error', 'Failed to unpack game file', 'warn');
     } finally {
       setIsUploadingZip(false);
@@ -725,10 +773,10 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
           <button
             onClick={() => fileInputRef.current?.click()}
             className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-white/10 text-xs font-medium flex items-center gap-1.5 transition-colors"
-            title="Import SPCK Node.js or Web Game ZIP package"
+            title="Import Game ZIP package"
           >
             <UploadCloud className="w-3.5 h-3.5 text-cyan-400" />
-            <span className="hidden sm:inline">Install ZIP / Game</span>
+            <span className="hidden sm:inline">Install ZIP</span>
           </button>
         </div>
       </header>
@@ -739,7 +787,7 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
           {/* Main Canvas Player Area */}
           <div className="flex-1 flex flex-col items-center justify-between p-3 sm:p-4 bg-slate-950 overflow-y-auto">
             {/* Top Game Action Bar */}
-            <div className="w-full max-w-[700px] bg-slate-900/90 border border-white/10 rounded-xl px-3 py-2 flex items-center justify-between gap-2 shadow-lg mb-2">
+            <div className="w-full max-w-[1000px] bg-slate-900/90 border border-white/10 rounded-xl px-3 py-2 flex items-center justify-between gap-2 shadow-lg mb-2">
               <div className="flex items-center gap-2.5 min-w-0">
                 <button
                   onClick={() => setViewMode('hub')}
@@ -771,14 +819,40 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
 
               {/* Status and Actions */}
               <div className="flex items-center gap-1.5 shrink-0">
-                {/* Score & Lives HUD */}
-                <div className="hidden sm:flex items-center gap-3 px-2 py-1 bg-slate-950/80 rounded-lg border border-white/5 font-mono text-xs">
-                  <span className="text-pink-400 font-bold">SCORE: {currentScore}</span>
-                  <span className="text-rose-400">♥ {lives}</span>
-                  <span className="text-slate-500 text-[10px]">{fps} FPS</span>
-                </div>
+                {/* Dual Mode Toggle */}
+                <button
+                  onClick={() => {
+                    setIsDualMode((prev) => !prev);
+                    soundEngine.playSfx('click');
+                    if (onShowToast) {
+                      onShowToast('Dual App Mode', !isDualMode ? 'Enabled simultaneous dual-app execution.' : 'Disabled dual mode.');
+                    }
+                  }}
+                  className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                    isDualMode
+                      ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50'
+                      : 'bg-slate-800 text-slate-400 hover:text-white border-white/10'
+                  }`}
+                  title="Run two Mini Apps simultaneously side-by-side"
+                >
+                  <Columns2 className="w-3.5 h-3.5 text-cyan-400" />
+                  <span className="hidden sm:inline">Dual Mode</span>
+                </button>
 
-                {/* AI Upgrade Button ("Maybe later we do some upgrades") */}
+                {/* Asset Inspector Toggle */}
+                <button
+                  onClick={() => {
+                    setShowAssetInspector(true);
+                    soundEngine.playSfx('open');
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-white/10 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                  title="Inspect game asset dependency graph (Code, Sprites, Audio, Tilemaps)"
+                >
+                  <Network className="w-3.5 h-3.5 text-purple-400" />
+                  <span className="hidden sm:inline">Asset Inspector</span>
+                </button>
+
+                {/* AI Upgrade Button */}
                 <button
                   onClick={() => setShowUpgradeDrawer(true)}
                   className="px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-500 via-rose-500 to-pink-500 hover:from-amber-600 hover:to-pink-600 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-rose-500/20 transition-transform active:scale-95"
@@ -786,44 +860,6 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
                 >
                   <Wand2 className="w-3.5 h-3.5 text-yellow-200" />
                   <span>Upgrade</span>
-                </button>
-
-                {/* Mod in Playground Studio */}
-                <button
-                  onClick={() => {
-                    soundEngine.playSfx('open');
-                    if (onOpenStudio) {
-                      onOpenStudio(currentApp.code, currentApp.title);
-                    } else if (onShowToast) {
-                      onShowToast('Studio Bridge', 'Open Playground Studio to mod this code directly.');
-                    }
-                  }}
-                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-cyan-400 transition-colors"
-                  title="Mod in Playground Studio"
-                >
-                  <Code2 className="w-3.5 h-3.5" />
-                </button>
-
-                {/* Pin to Desktop */}
-                <button
-                  onClick={() => {
-                    const pinned = togglePinDesktop(currentApp.id);
-                    soundEngine.playSfx('click');
-                    if (onShowToast) {
-                      onShowToast(
-                        pinned ? 'Pinned to Desktop' : 'Unpinned from Desktop',
-                        `"${currentApp.title}" is ${pinned ? 'now' : 'no longer'} on your desktop.`
-                      );
-                    }
-                  }}
-                  className={`p-1.5 rounded-lg transition-colors ${
-                    currentApp.isPinnedToDesktop
-                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                      : 'bg-slate-800 text-slate-400 hover:text-white'
-                  }`}
-                  title={currentApp.isPinnedToDesktop ? 'Unpin from Desktop' : 'Pin to Desktop'}
-                >
-                  {currentApp.isPinnedToDesktop ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
                 </button>
 
                 {/* Export ZIP */}
@@ -850,251 +886,125 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
               </div>
             </div>
 
-            {/* Game Canvas Box */}
-            <div className="relative rounded-2xl overflow-hidden border border-white/20 shadow-2xl bg-black flex items-center justify-center max-w-[700px] w-full">
-              <canvas
-                ref={canvasRef}
-                width={700}
-                height={525}
-                className="w-full h-auto aspect-[4/3] block bg-black"
-              />
-
-              {/* Pause Overlay */}
-              {!isPlaying && !engineRef.current?.gameOver && !scriptError && (
-                <div className="absolute inset-0 bg-slate-950/70 backdrop-blur-xs flex flex-col items-center justify-center">
-                  <div className="px-5 py-3 rounded-2xl bg-slate-900 border border-white/20 shadow-2xl flex flex-col items-center">
-                    <h3 className="text-base font-bold text-white mb-1">GAME PAUSED</h3>
-                    <p className="text-xs text-slate-400 mb-3">Press [P] or click button to resume</p>
+            {/* Canvas Container (Single or Dual Split View) */}
+            <div className={`w-full flex-1 flex items-center justify-center gap-4 ${isDualMode ? 'flex-col lg:flex-row' : ''}`}>
+              {/* Canvas 1 */}
+              <div className="relative flex flex-col items-center">
+                <div className="absolute top-2 left-3 z-10 bg-slate-900/80 backdrop-blur-md px-2.5 py-1 rounded-lg border border-white/10 text-[11px] font-mono text-cyan-300 flex items-center gap-2">
+                  <span>{currentApp.title}</span>
+                  <span className="text-pink-400">SCORE: {currentScore}</span>
+                </div>
+                {scriptError ? (
+                  <div className="w-[700px] h-[525px] max-w-full bg-slate-900 border border-rose-500/40 rounded-2xl p-6 flex flex-col items-center justify-center text-center">
+                    <AlertTriangle className="w-10 h-10 text-rose-500 mb-3" />
+                    <h4 className="text-sm font-bold text-white mb-1">Mini App Initialization Error</h4>
+                    <pre className="text-xs font-mono bg-black/60 p-3 rounded-xl text-rose-300 max-w-md overflow-x-auto text-left mb-4">
+                      {scriptError}
+                    </pre>
                     <button
-                      onClick={() => setIsPlaying(true)}
-                      className="px-4 py-1.5 rounded-lg bg-pink-500 hover:bg-pink-600 text-white font-bold text-xs flex items-center gap-1.5"
+                      onClick={initEngine}
+                      className="px-4 py-2 rounded-xl bg-amber-500 text-white font-bold text-xs"
                     >
-                      <Play className="w-3 h-3 fill-white" />
-                      Resume Game
+                      Retry Initialization
                     </button>
                   </div>
-                </div>
-              )}
+                ) : (
+                  <canvas
+                    ref={canvasRef}
+                    width={700}
+                    height={525}
+                    className="w-full max-w-[700px] aspect-[4/3] bg-black rounded-2xl border-2 border-white/20 shadow-2xl object-contain"
+                  />
+                )}
+              </div>
 
-              {/* Script Error / Diagnostic Recovery Overlay */}
-              {scriptError && (
-                <div className="absolute inset-0 bg-slate-950/85 backdrop-blur-xs flex flex-col items-center justify-center p-6 text-center z-20">
-                  <div className="max-w-md w-full bg-slate-900 border border-amber-500/30 rounded-2xl p-5 shadow-2xl flex flex-col items-center">
-                    <div className="w-10 h-10 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center mb-3">
-                      <AlertTriangle className="w-5 h-5" />
-                    </div>
-                    <h3 className="text-sm font-bold text-white mb-1">Mini App Script Notice</h3>
-                    <p className="text-xs text-amber-300 font-mono bg-amber-500/10 border border-amber-500/20 rounded-lg p-2.5 w-full mb-3 break-words text-left">
-                      {scriptError}
-                    </p>
-                    <p className="text-[11px] text-slate-400 mb-4">
-                      The game code ran into an issue. You can instantly restore the factory code or tweak it in Playground Studio.
-                    </p>
-                    <div className="flex flex-wrap items-center justify-center gap-2 w-full">
-                      <button
-                        onClick={() => {
-                          const repaired = resetMiniAppToDefault(currentApp.id);
-                          setScriptError(null);
-                          if (onShowToast) onShowToast('Code Repaired', `Reset "${repaired.title}" to clean factory default.`, 'success');
-                          handleRestart();
-                        }}
-                        className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-600 hover:to-rose-600 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-rose-500/20"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                        Restore Factory Code
-                      </button>
-                      <button
-                        onClick={() => {
-                          if (onOpenStudio) onOpenStudio(currentApp.code, currentApp.title);
-                        }}
-                        className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5"
-                      >
-                        <Code2 className="w-3.5 h-3.5" />
-                        Open Studio
-                      </button>
-                      <button
-                        onClick={() => setScriptError(null)}
-                        className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 text-xs"
-                      >
-                        Dismiss
-                      </button>
-                    </div>
+              {/* Canvas 2 (Dual Mode) */}
+              {isDualMode && (
+                <div className="relative flex flex-col items-center">
+                  <div className="absolute top-2 left-3 z-10 bg-slate-900/80 backdrop-blur-md px-2.5 py-1 rounded-lg border border-white/10 text-[11px] font-mono text-amber-300 flex items-center gap-2">
+                    <select
+                      value={selectedAppId2}
+                      onChange={(e) => setSelectedAppId2(e.target.value)}
+                      className="bg-transparent text-white focus:outline-none cursor-pointer"
+                    >
+                      {apps.map((a) => (
+                        <option key={a.id} value={a.id} className="bg-slate-900 text-white">
+                          {a.title}
+                        </option>
+                      ))}
+                    </select>
                   </div>
+                  {scriptError2 ? (
+                    <div className="w-[700px] h-[525px] max-w-full bg-slate-900 border border-rose-500/40 rounded-2xl p-6 flex flex-col items-center justify-center text-center">
+                      <AlertTriangle className="w-10 h-10 text-rose-500 mb-3" />
+                      <h4 className="text-sm font-bold text-white mb-1">App 2 Error</h4>
+                      <pre className="text-xs font-mono bg-black/60 p-3 rounded-xl text-rose-300 max-w-md overflow-x-auto text-left mb-4">
+                        {scriptError2}
+                      </pre>
+                    </div>
+                  ) : (
+                    <canvas
+                      ref={canvasRef2}
+                      width={700}
+                      height={525}
+                      className="w-full max-w-[700px] aspect-[4/3] bg-black rounded-2xl border-2 border-amber-500/30 shadow-2xl object-contain"
+                    />
+                  )}
                 </div>
               )}
             </div>
 
-            {/* Responsive On-Screen Controls Bar */}
-            <div className="w-full max-w-[700px] mt-2 bg-slate-900/80 border border-white/10 rounded-xl px-3 py-2 flex items-center justify-between gap-3">
-              {/* Virtual D-Pad / Move Controls */}
-              <div className="flex items-center gap-1">
-                <button
-                  onMouseDown={() => updateKeyAndPad('ArrowLeft', true)}
-                  onMouseUp={() => updateKeyAndPad('ArrowLeft', false)}
-                  onTouchStart={() => updateKeyAndPad('ArrowLeft', true)}
-                  onTouchEnd={() => updateKeyAndPad('ArrowLeft', false)}
-                  className="w-8 h-8 rounded-lg bg-slate-800 active:bg-pink-600 text-slate-200 text-xs font-bold flex items-center justify-center border border-white/10"
-                >
-                  ◄
-                </button>
-                <div className="flex flex-col gap-1">
-                  <button
-                    onMouseDown={() => updateKeyAndPad('ArrowUp', true)}
-                    onMouseUp={() => updateKeyAndPad('ArrowUp', false)}
-                    onTouchStart={() => updateKeyAndPad('ArrowUp', true)}
-                    onTouchEnd={() => updateKeyAndPad('ArrowUp', false)}
-                    className="w-8 h-8 rounded-lg bg-slate-800 active:bg-pink-600 text-slate-200 text-xs font-bold flex items-center justify-center border border-white/10"
-                  >
-                    ▲
-                  </button>
-                  <button
-                    onMouseDown={() => updateKeyAndPad('ArrowDown', true)}
-                    onMouseUp={() => updateKeyAndPad('ArrowDown', false)}
-                    onTouchStart={() => updateKeyAndPad('ArrowDown', true)}
-                    onTouchEnd={() => updateKeyAndPad('ArrowDown', false)}
-                    className="w-8 h-8 rounded-lg bg-slate-800 active:bg-pink-600 text-slate-200 text-xs font-bold flex items-center justify-center border border-white/10"
-                  >
-                    ▼
-                  </button>
-                </div>
-                <button
-                  onMouseDown={() => updateKeyAndPad('ArrowRight', true)}
-                  onMouseUp={() => updateKeyAndPad('ArrowRight', false)}
-                  onTouchStart={() => updateKeyAndPad('ArrowRight', true)}
-                  onTouchEnd={() => updateKeyAndPad('ArrowRight', false)}
-                  className="w-8 h-8 rounded-lg bg-slate-800 active:bg-pink-600 text-slate-200 text-xs font-bold flex items-center justify-center border border-white/10"
-                >
-                  ►
-                </button>
-              </div>
-
-              {/* Action Buttons [A] and [B] */}
-              <div className="flex items-center gap-2">
-                <button
-                  onMouseDown={() => updateKeyAndPad('Space', true)}
-                  onMouseUp={() => updateKeyAndPad('Space', false)}
-                  onTouchStart={() => updateKeyAndPad('Space', true)}
-                  onTouchEnd={() => updateKeyAndPad('Space', false)}
-                  className="px-4 py-2 rounded-xl bg-pink-500 hover:bg-pink-600 active:scale-95 text-white font-bold text-xs flex items-center gap-1 shadow-md shadow-pink-500/20"
-                >
-                  <span>[A] Action / Jump</span>
-                </button>
-                <button
-                  onMouseDown={() => updateKeyAndPad('ShiftLeft', true)}
-                  onMouseUp={() => updateKeyAndPad('ShiftLeft', false)}
-                  onTouchStart={() => updateKeyAndPad('ShiftLeft', true)}
-                  onTouchEnd={() => updateKeyAndPad('ShiftLeft', false)}
-                  className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 active:scale-95 text-white font-bold text-xs flex items-center gap-1 shadow-md shadow-purple-600/20"
-                >
-                  <span>[B] Nitro / Magic</span>
-                </button>
-              </div>
-
-              {/* Pause & Restart */}
-              <div className="flex items-center gap-1.5">
-                <button
-                  onClick={() => setIsPlaying((prev) => !prev)}
-                  className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors"
-                  title="Pause / Resume"
-                >
-                  {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                </button>
-                <button
-                  onClick={handleRestart}
-                  className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors"
-                  title="Restart Floor / Game [R]"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                </button>
-              </div>
+            {/* Bottom Controls Legend */}
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-4 text-[11px] text-slate-400 bg-slate-900/60 px-4 py-2 rounded-xl border border-white/5">
+              <span><kbd className="font-mono bg-slate-800 px-1.5 py-0.5 rounded text-slate-200">Arrows / WASD</kbd> Move</span>
+              <span><kbd className="font-mono bg-slate-800 px-1.5 py-0.5 rounded text-slate-200">Space / J</kbd> Action</span>
+              <span><kbd className="font-mono bg-slate-800 px-1.5 py-0.5 rounded text-slate-200">Shift / K</kbd> Secondary / Nitro</span>
+              <span><kbd className="font-mono bg-slate-800 px-1.5 py-0.5 rounded text-slate-200">P</kbd> Pause</span>
+              <span><kbd className="font-mono bg-slate-800 px-1.5 py-0.5 rounded text-slate-200">R</kbd> Restart</span>
             </div>
           </div>
 
-          {/* Slide-out AI Upgrade Engine Drawer ("Maybe later we do some upgrades") */}
+          {/* Right Upgrade Drawer */}
           {showUpgradeDrawer && (
-            <div className="w-full md:w-80 bg-slate-900 border-l border-white/10 flex flex-col h-full shrink-0 shadow-2xl p-4 overflow-y-auto">
-              <div className="flex items-center justify-between mb-3 pb-2 border-b border-white/10">
-                <div className="flex items-center gap-2">
-                  <div className="w-6 h-6 rounded-lg bg-gradient-to-tr from-amber-400 to-rose-500 flex items-center justify-center">
-                    <Wand2 className="w-3.5 h-3.5 text-white" />
-                  </div>
-                  <div>
-                    <h4 className="text-xs font-bold text-white">AI Upgrade Engine</h4>
-                    <p className="text-[10px] text-slate-400">Upgrade & evolve this Mini App</p>
-                  </div>
+            <div className="w-full md:w-80 bg-slate-900 border-l border-white/10 p-4 flex flex-col justify-between shrink-0 shadow-2xl animate-in slide-in-from-right duration-200">
+              <div>
+                <div className="flex items-center justify-between pb-3 mb-3 border-b border-white/10">
+                  <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <Wand2 className="w-4 h-4 text-amber-400" />
+                    AI Upgrades & Synthesizer
+                  </h4>
+                  <button
+                    onClick={() => setShowUpgradeDrawer(false)}
+                    className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
-                <button
-                  onClick={() => setShowUpgradeDrawer(false)}
-                  className="text-slate-400 hover:text-white text-xs px-2 py-1 rounded bg-slate-800"
-                >
-                  ✕
-                </button>
-              </div>
 
-              <div className="mb-4 bg-slate-950/70 border border-white/5 rounded-xl p-3">
-                <div className="text-[11px] font-semibold text-slate-200 mb-1">
-                  Current Version: <span className="text-cyan-400 font-mono">v{currentApp.version}</span>
-                </div>
-                <div className="text-[10px] text-slate-400">
-                  {currentApp.upgradesApplied.length} upgrades applied so far. Upgrading hot-reloads the code without wiping high scores.
-                </div>
-              </div>
+                <p className="text-xs text-slate-400 mb-4 leading-relaxed">
+                  Select an AI upgrade preset or write a custom prompt to synthesize new code enhancements and features into <strong className="text-white">{currentApp.title}</strong>.
+                </p>
 
-              {/* Quick Upgrade Presets */}
-              <div className="mb-4">
-                <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block mb-2">
-                  ⚡ 1-Click Upgrade Presets
-                </span>
-                <div className="flex flex-col gap-1.5">
+                <div className="space-y-2 mb-4">
                   {[
-                    {
-                      title: 'Hyper-Charge Shields & Overdrive',
-                      desc: 'Regenerating forcefield and speed boost',
-                      icon: Shield,
-                    },
-                    {
-                      title: 'Boss Encounter & Elite Waves',
-                      desc: 'Giant boss with multi-phase bullet barrage',
-                      icon: Flame,
-                    },
-                    {
-                      title: 'Cyberpunk Glow & Particle Trails',
-                      desc: 'Neon bloom sparks, chromatic impacts',
-                      icon: Sparkles,
-                    },
-                    {
-                      title: 'Multi-Harmonic Web Audio Synth',
-                      desc: 'Dynamic reactive audio chords & bass drops',
-                      icon: Volume2,
-                    },
-                    {
-                      title: 'Matrix Bullet-Time Slow-Mo',
-                      desc: 'Slow motion focus dodge on close calls',
-                      icon: Zap,
-                    },
-                  ].map((preset, idx) => {
-                    const IconComp = preset.icon;
-                    return (
-                      <button
-                        key={idx}
-                        disabled={isUpgrading}
-                        onClick={() => handleApplyUpgrade(preset.title)}
-                        className="text-left p-2.5 rounded-xl bg-slate-950/80 hover:bg-slate-850 border border-white/10 hover:border-amber-500/40 transition-all group flex items-start gap-2.5"
-                      >
-                        <div className="w-6 h-6 rounded-lg bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform mt-0.5">
-                          <IconComp className="w-3.5 h-3.5" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-slate-200 group-hover:text-amber-300 transition-colors">
-                            {preset.title}
-                          </div>
-                          <div className="text-[10px] text-slate-400 leading-tight">
-                            {preset.desc}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
+                    { name: 'Overdrive Energy Shield & Auto-Regen', desc: 'Adds active shield bar and gradual health regen.' },
+                    { name: 'Elite Boss Encounter Mechanics', desc: 'Spawns a dreadnought boss when score exceeds 2000.' },
+                    { name: 'Cyberpunk Particle Bloom & Shaders', desc: 'Renders neon spark trails and dynamic shaders.' },
+                    { name: 'Reactive Multi-Harmonic Synth Tones', desc: 'Enhances audio synthesis feedback.' },
+                  ].map((preset) => (
+                    <button
+                      key={preset.name}
+                      disabled={isUpgrading}
+                      onClick={() => handleApplyUpgrade(preset.name)}
+                      className="w-full text-left p-3 rounded-xl bg-slate-950/80 hover:bg-slate-950 border border-white/10 hover:border-amber-500/50 transition-all group"
+                    >
+                      <div className="text-xs font-bold text-white group-hover:text-amber-300 flex items-center justify-between">
+                        <span>{preset.name}</span>
+                        <Sparkles className="w-3 h-3 text-amber-400" />
+                      </div>
+                      <div className="text-[11px] text-slate-400 mt-1">{preset.desc}</div>
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -1106,7 +1016,7 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
                 <textarea
                   value={customUpgradePrompt}
                   onChange={(e) => setCustomUpgradePrompt(e.target.value)}
-                  placeholder="e.g. Add a 3x combo streak multiplier, cyber drones, and screen shake on explosion..."
+                  placeholder="e.g. Add combo streak multiplier, cyber drones, and screen shake..."
                   rows={3}
                   className="w-full bg-slate-950 border border-white/10 rounded-xl p-2.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-500 resize-none mb-2"
                 />
@@ -1116,14 +1026,14 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
                   className="w-full py-2 rounded-xl bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-600 hover:to-rose-600 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-rose-500/20"
                 >
                   <Wand2 className="w-3.5 h-3.5 text-yellow-200" />
-                  {isUpgrading ? 'Synthesizing Upgrade...' : 'Apply Custom Upgrade'}
+                  {isUpgrading ? 'Synthesizing...' : 'Apply Custom Upgrade'}
                 </button>
               </div>
             </div>
           )}
         </div>
       ) : (
-        /* Mini Apps Hub & Installed Library View */
+        /* Mini Apps Hub & Version History View */
         <div className="flex-1 p-5 overflow-y-auto bg-slate-950 flex flex-col items-center">
           <div className="w-full max-w-5xl">
             {/* Hub Banner & Search */}
@@ -1136,7 +1046,7 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
                     Mini Apps Engine & Game Launcher
                   </h3>
                   <p className="text-xs text-slate-400 mt-1 max-w-xl">
-                    Run, upgrade, and manage standalone lightweight game mini apps. Pack and unpack SPCK Node.js or web games, pin them to your desktop, or apply real-time AI upgrades.
+                    Run, upgrade, and manage standalone lightweight game mini apps. View version history logs, rollback snapshots, pin them to your desktop, or apply real-time AI upgrades.
                   </p>
                 </div>
 
@@ -1152,10 +1062,9 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
                       if (onShowToast) onShowToast('Offline Ready', `Cached ${count} Mini Apps for offline browser play.`, 'success');
                     }}
                     className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 text-xs font-semibold flex items-center gap-1.5 transition-colors"
-                    title="Cache all Mini Apps into browser storage so they remain playable offline"
                   >
                     <Wifi className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>{isCachingOffline ? 'Caching...' : 'Cache for Offline'}</span>
+                    <span>{isCachingOffline ? 'Caching...' : 'Cache Offline'}</span>
                   </button>
 
                   <button
@@ -1164,23 +1073,14 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
                       if (onShowToast) onShowToast('Defaults Restored', 'Reset all Mini Apps to original factory versions.', 'info');
                     }}
                     className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-white/10 text-xs font-semibold flex items-center gap-1.5 transition-colors"
-                    title="Reset all games to factory defaults"
                   >
                     <RefreshCw className="w-3.5 h-3.5 text-amber-400" />
                     <span>Reset Defaults</span>
                   </button>
-
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-600 hover:to-rose-600 text-white font-bold text-xs flex items-center gap-1.5 shadow-lg shadow-rose-500/20 transition-all"
-                  >
-                    <UploadCloud className="w-4 h-4 text-white" />
-                    Install Game ZIP
-                  </button>
                 </div>
               </div>
 
-              {/* Search & Filter Tabs */}
+              {/* Search & Filter Tabs (Including 'history') */}
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 mt-5 pt-4 border-t border-white/10">
                 <div className="relative flex-1 max-w-sm">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
@@ -1201,8 +1101,8 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center gap-1 bg-slate-950/70 p-1 rounded-xl border border-white/10">
-                  {(['all', 'pinned', 'spck', 'upgraded'] as const).map((tab) => (
+                <div className="flex items-center gap-1 bg-slate-950/70 p-1 rounded-xl border border-white/10 overflow-x-auto">
+                  {(['all', 'pinned', 'spck', 'upgraded', 'history'] as const).map((tab) => (
                     <button
                       key={tab}
                       onClick={() => setActiveFilter(tab)}
@@ -1212,15 +1112,102 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
                           : 'text-slate-400 hover:text-white'
                       }`}
                     >
-                      {tab === 'spck' ? 'SPCK Ports' : tab}
+                      {tab === 'history' ? 'Version History' : tab === 'spck' ? 'SPCK Ports' : tab}
                     </button>
                   ))}
                 </div>
               </div>
             </div>
 
-            {/* Installed Apps Grid */}
-            {filteredApps.length > 0 ? (
+            {/* Version History Tab View */}
+            {activeFilter === 'history' ? (
+              <div className="space-y-6">
+                <div className="bg-slate-900 border border-white/10 rounded-2xl p-5 shadow-lg">
+                  <h4 className="text-sm font-bold text-white flex items-center gap-2 mb-2">
+                    <GitBranch className="w-4 h-4 text-cyan-400" />
+                    Version History & Snapshot Rollback
+                  </h4>
+                  <p className="text-xs text-slate-400 mb-4 leading-relaxed">
+                    Review specific changes made during AI upgrades and rollback instantly to any previous version snapshot of the game code.
+                  </p>
+
+                  <div className="space-y-6">
+                    {apps.map((app) => {
+                      const history = app.versionHistory || [
+                        {
+                          version: app.version,
+                          code: app.code,
+                          changelog: 'Initial version snapshot baseline',
+                          timestamp: app.createdAt || new Date().toISOString(),
+                          upgradesApplied: [...app.upgradesApplied],
+                        },
+                      ];
+
+                      return (
+                        <div key={app.id} className="bg-slate-950 border border-white/10 rounded-xl p-4">
+                          <div className="flex items-center justify-between pb-3 mb-3 border-b border-white/10">
+                            <div className="flex items-center gap-2.5">
+                              <div className={`w-8 h-8 rounded-lg bg-gradient-to-tr ${app.color} p-1.5 flex items-center justify-center text-white`}>
+                                <Gamepad2 className="w-4 h-4" />
+                              </div>
+                              <div>
+                                <h5 className="text-xs font-bold text-white">{app.title}</h5>
+                                <span className="text-[10px] font-mono text-cyan-400">Current: v{app.version}</span>
+                              </div>
+                            </div>
+                            <span className="text-[11px] text-slate-400">{history.length} snapshots recorded</span>
+                          </div>
+
+                          <div className="space-y-2.5">
+                            {history.map((snap, sIdx) => (
+                              <div
+                                key={`${app.id}-snap-${snap.version}-${sIdx}`}
+                                className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3 rounded-xl bg-slate-900 border border-white/5"
+                              >
+                                <div className="space-y-1">
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-xs font-mono font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
+                                      v{snap.version}
+                                    </span>
+                                    <span className="text-xs text-white font-medium">{snap.changelog}</span>
+                                  </div>
+                                  <div className="text-[10px] text-slate-400 flex items-center gap-3">
+                                    <span>{new Date(snap.timestamp).toLocaleString()}</span>
+                                    <span>•</span>
+                                    <span>{snap.upgradesApplied.length} upgrades active</span>
+                                  </div>
+                                </div>
+
+                                <button
+                                  disabled={app.version === snap.version}
+                                  onClick={() => {
+                                    try {
+                                      rollbackMiniAppVersion(app.id, snap.version);
+                                      setApps(getInstalledMiniApps());
+                                      soundEngine.playSfx('success');
+                                      if (onShowToast) {
+                                        onShowToast('Rolled Back Successfully', `Reverted "${app.title}" to version v${snap.version}.`, 'success');
+                                      }
+                                    } catch (err: any) {
+                                      if (onShowToast) onShowToast('Rollback Failed', err.message, 'warn');
+                                    }
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 disabled:opacity-40 disabled:pointer-events-none text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                                >
+                                  <RefreshCw className="w-3 h-3" />
+                                  <span>{app.version === snap.version ? 'Current Version' : `Rollback to v${snap.version}`}</span>
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            ) : filteredApps.length > 0 ? (
+              /* Installed Apps Grid */
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {filteredApps.map((app) => (
                   <div
@@ -1283,16 +1270,6 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
                             Offline
                           </span>
                         )}
-                        {app.tags.slice(0, 3).map((t) => (
-                          <button
-                            key={t}
-                            onClick={() => setSearchQuery(t)}
-                            className="text-[10px] text-slate-400 hover:text-cyan-300 bg-slate-800 hover:bg-slate-750 px-1.5 py-0.5 rounded transition-colors"
-                            title={`Filter by tag: ${t}`}
-                          >
-                            #{t}
-                          </button>
-                        ))}
                       </div>
                     </div>
 
@@ -1361,6 +1338,139 @@ export const MiniAppsApp: React.FC<MiniAppsAppProps> = ({
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Asset Inspector Modal (Dependency Graph Visualizer) */}
+      {showAssetInspector && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="w-full max-w-3xl bg-slate-900 border border-white/20 rounded-2xl p-6 shadow-2xl flex flex-col max-h-[85vh]">
+            <div className="flex items-center justify-between pb-4 mb-4 border-b border-white/10">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-purple-600/30 text-purple-300 flex items-center justify-center border border-purple-500/30">
+                  <Network className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-white">Asset Inspector & Dependency Graph</h4>
+                  <span className="text-[11px] text-slate-400">Visualizing resource links for {currentApp.title} (v{currentApp.version})</span>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowAssetInspector(false)}
+                className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-4 pr-1">
+              {/* Dependency Graph Nodes Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {/* Node 1: Code Engine */}
+                <div className="bg-slate-950 border border-cyan-500/30 rounded-xl p-3.5 relative overflow-hidden group hover:border-cyan-400">
+                  <div className="absolute top-0 right-0 w-20 h-20 bg-cyan-500/10 rounded-full blur-xl pointer-events-none" />
+                  <div className="flex items-center gap-2 mb-2">
+                    <FileCode className="w-4 h-4 text-cyan-400" />
+                    <span className="text-xs font-bold text-white">game.js (Script Engine)</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mb-2">
+                    Contains init(), update(engine, dt), and render(engine, ctx).
+                  </p>
+                  <div className="text-[10px] font-mono text-cyan-300 bg-cyan-500/10 px-2 py-0.5 rounded inline-block">
+                    Size: {Math.round(currentApp.code.length / 102.4) / 10} KB
+                  </div>
+                </div>
+
+                {/* Node 2: Sprites Data */}
+                <div className="bg-slate-950 border border-amber-500/30 rounded-xl p-3.5 relative overflow-hidden group hover:border-amber-400">
+                  <div className="absolute top-0 right-0 w-20 h-20 bg-amber-500/10 rounded-full blur-xl pointer-events-none" />
+                  <div className="flex items-center gap-2 mb-2">
+                    <Box className="w-4 h-4 text-amber-400" />
+                    <span className="text-xs font-bold text-white">Sprites (DEFAULT_SPRITES)</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mb-2">
+                    {DEFAULT_SPRITES.length} pixel art sprites bound for drawSprite().
+                  </p>
+                  <div className="text-[10px] font-mono text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded inline-block">
+                    {DEFAULT_SPRITES.map((s) => s.name).join(', ')}
+                  </div>
+                </div>
+
+                {/* Node 3: Audio Buffers */}
+                <div className="bg-slate-950 border border-emerald-500/30 rounded-xl p-3.5 relative overflow-hidden group hover:border-emerald-400">
+                  <div className="absolute top-0 right-0 w-20 h-20 bg-emerald-500/10 rounded-full blur-xl pointer-events-none" />
+                  <div className="flex items-center gap-2 mb-2">
+                    <Volume2 className="w-4 h-4 text-emerald-400" />
+                    <span className="text-xs font-bold text-white">Web Audio SFX Synthesizer</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mb-2">
+                    Real-time procedural audio triggers for gameplay feedback.
+                  </p>
+                  <div className="text-[10px] font-mono text-emerald-300 bg-emerald-500/10 px-2 py-0.5 rounded inline-block">
+                    laser, explosion, hit, success
+                  </div>
+                </div>
+
+                {/* Node 4: Tilemap Grid */}
+                <div className="bg-slate-950 border border-purple-500/30 rounded-xl p-3.5 relative overflow-hidden group hover:border-purple-400">
+                  <div className="absolute top-0 right-0 w-20 h-20 bg-purple-500/10 rounded-full blur-xl pointer-events-none" />
+                  <div className="flex items-center gap-2 mb-2">
+                    <Cpu className="w-4 h-4 text-purple-400" />
+                    <span className="text-xs font-bold text-white">INITIAL_TILEMAP</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mb-2">
+                    {INITIAL_TILEMAP.cols}x{INITIAL_TILEMAP.rows} grid matrix with collision buffers.
+                  </p>
+                  <div className="text-[10px] font-mono text-purple-300 bg-purple-500/10 px-2 py-0.5 rounded inline-block">
+                    TileSize: {INITIAL_TILEMAP.tileSize}px
+                  </div>
+                </div>
+
+                {/* Node 5: Metadata & Upgrades */}
+                <div className="bg-slate-950 border border-rose-500/30 rounded-xl p-3.5 relative overflow-hidden group hover:border-rose-400">
+                  <div className="absolute top-0 right-0 w-20 h-20 bg-rose-500/10 rounded-full blur-xl pointer-events-none" />
+                  <div className="flex items-center gap-2 mb-2">
+                    <Sparkles className="w-4 h-4 text-rose-400" />
+                    <span className="text-xs font-bold text-white">Upgrades & Metadata</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mb-2">
+                    {currentApp.upgradesApplied.length} AI upgrades applied in v{currentApp.version}.
+                  </p>
+                  <div className="text-[10px] font-mono text-rose-300 bg-rose-500/10 px-2 py-0.5 rounded inline-block">
+                    Genre: {currentApp.genre}
+                  </div>
+                </div>
+              </div>
+
+              {/* Dependency Links Summary */}
+              <div className="bg-slate-950 border border-white/10 rounded-xl p-4">
+                <h5 className="text-xs font-bold text-white mb-2 flex items-center gap-1.5">
+                  <Share2 className="w-3.5 h-3.5 text-cyan-400" />
+                  Active Execution Graph Links
+                </h5>
+                <ul className="text-xs text-slate-400 space-y-1.5 font-mono">
+                  <li className="flex items-center gap-2">
+                    <span className="text-cyan-400">game.js</span> → <span className="text-white">init(engine)</span> → Binds keys, pad, and player physics.
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <span className="text-cyan-400">game.js</span> → <span className="text-white">update(engine, dt)</span> → Evaluates movement, collisions, and score.
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <span className="text-cyan-400">game.js</span> → <span className="text-white">render(engine, ctx)</span> → Draws graphics, sprites, and HUD overlay.
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-white/10 flex justify-end">
+              <button
+                onClick={() => setShowAssetInspector(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold"
+              >
+                Close Inspector
+              </button>
+            </div>
           </div>
         </div>
       )}

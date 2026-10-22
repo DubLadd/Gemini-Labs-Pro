@@ -3,6 +3,14 @@ import { COMPLEX_GAME_PRESETS } from '../components/apps/arcade/complexGamePrese
 import { SpriteData, TilemapData, SfxPreset, ParticleEmitterConfig } from '../components/apps/arcade/types';
 import { DEFAULT_SPRITES, INITIAL_TILEMAP, DEFAULT_SFX_PRESETS, DEFAULT_EMITTERS } from '../components/apps/arcade/defaults';
 
+export interface VersionSnapshot {
+  version: string;
+  code: string;
+  changelog: string;
+  timestamp: string;
+  upgradesApplied: string[];
+}
+
 export interface MiniAppDefinition {
   id: string;
   title: string;
@@ -14,6 +22,7 @@ export interface MiniAppDefinition {
   description: string;
   code: string;
   upgradesApplied: string[];
+  versionHistory?: VersionSnapshot[];
   createdAt: string;
   updatedAt: string;
   isPinnedToDesktop: boolean;
@@ -742,11 +751,54 @@ export function applyMiniAppUpgrade(
     upgradedCode += `\n\n// --- UPGRADE: ${upgradeName} ---\n// Specification: ${cleanPrompt}\n// Applied to v${nextVersion}\n`;
   }
 
+  const existingHistory = target.versionHistory || [
+    {
+      version: target.version,
+      code: target.code,
+      changelog: 'Initial version baseline',
+      timestamp: target.createdAt || new Date().toISOString(),
+      upgradesApplied: [...target.upgradesApplied],
+    },
+  ];
+
+  const newSnapshot: VersionSnapshot = {
+    version: nextVersion,
+    code: upgradedCode,
+    changelog: `AI Upgrade applied: ${upgradeName}${customPrompt ? ` - ${customPrompt}` : ''}`,
+    timestamp: new Date().toISOString(),
+    upgradesApplied: [upgradeName, ...target.upgradesApplied],
+  };
+
   const updatedMiniApp: MiniAppDefinition = {
     ...target,
     version: nextVersion,
     code: upgradedCode,
     upgradesApplied: [upgradeName, ...target.upgradesApplied],
+    versionHistory: [newSnapshot, ...existingHistory],
+    updatedAt: new Date().toISOString(),
+  };
+
+  saveMiniApp(updatedMiniApp);
+  return updatedMiniApp;
+}
+
+/**
+ * Rolls back a Mini App to a specific version snapshot
+ */
+export function rollbackMiniAppVersion(id: string, targetVersion: string): MiniAppDefinition {
+  const all = getInstalledMiniApps();
+  const target = all.find((a) => a.id === id);
+  if (!target) throw new Error(`Mini App ${id} not found`);
+
+  const history = target.versionHistory || [];
+  const snapshot = history.find((h) => h.version === targetVersion);
+  if (!snapshot) throw new Error(`Version snapshot ${targetVersion} not found in history`);
+
+  const updatedMiniApp: MiniAppDefinition = {
+    ...target,
+    version: snapshot.version,
+    code: snapshot.code,
+    upgradesApplied: [...snapshot.upgradesApplied],
     updatedAt: new Date().toISOString(),
   };
 
