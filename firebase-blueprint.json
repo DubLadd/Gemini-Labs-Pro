@@ -1,0 +1,160 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile and persistent shell settings",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "User UID matching auth.uid",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "description": "User email address",
+          "maxLength": 256
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name",
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "User avatar photo URL",
+          "maxLength": 1024
+        },
+        "wallpaperId": {
+          "type": "string",
+          "description": "Selected wallpaper preset ID",
+          "maxLength": 64
+        },
+        "volume": {
+          "type": "number",
+          "description": "Shell master volume 0 to 1"
+        },
+        "soundEnabled": {
+          "type": "boolean",
+          "description": "Whether UI SFX audio is enabled"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Server timestamp of creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Server timestamp of last update"
+        }
+      },
+      "required": ["id", "email", "createdAt", "updatedAt"]
+    },
+    "CloudFile": {
+      "title": "CloudFile",
+      "description": "Virtual filesystem file document persisted to Cloud Firestore",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique file ID",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "description": "File name with extension",
+          "maxLength": 256
+        },
+        "extension": {
+          "type": "string",
+          "description": "File extension",
+          "maxLength": 32
+        },
+        "size": {
+          "type": "string",
+          "description": "Human-readable file size",
+          "maxLength": 64
+        },
+        "content": {
+          "type": "string",
+          "description": "File text content or data URI",
+          "maxLength": 524288
+        },
+        "folderId": {
+          "type": "string",
+          "description": "Virtual folder ID",
+          "maxLength": 128
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "User UID of file owner",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Server timestamp of creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Server timestamp of last update"
+        }
+      },
+      "required": ["id", "name", "extension", "content", "ownerId", "createdAt", "updatedAt"]
+    },
+    "MiniAppSnapshot": {
+      "title": "MiniAppSnapshot",
+      "description": "Snapshot of a MiniApp game upgrade or version",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique snapshot ID",
+          "maxLength": 128
+        },
+        "miniAppId": {
+          "type": "string",
+          "description": "Identifier of the miniapp",
+          "maxLength": 64
+        },
+        "title": {
+          "type": "string",
+          "description": "Title of the miniapp",
+          "maxLength": 128
+        },
+        "version": {
+          "type": "string",
+          "description": "Version string e.g. 1.2.0",
+          "maxLength": 32
+        },
+        "changelog": {
+          "type": "string",
+          "description": "Upgrade notes and changes",
+          "maxLength": 2048
+        },
+        "authorId": {
+          "type": "string",
+          "description": "UID of author who performed the upgrade",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Server timestamp of snapshot creation"
+        }
+      },
+      "required": ["id", "miniAppId", "version", "changelog", "authorId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Individual user profile and desktop preferences"
+    },
+    "/users/{userId}/files/{fileId}": {
+      "schema": "CloudFile",
+      "description": "User cloud files and virtual disk documents"
+    },
+    "/users/{userId}/miniapp_snapshots/{snapshotId}": {
+      "schema": "MiniAppSnapshot",
+      "description": "User version snapshots for installed MiniApps"
+    }
+  }
+}

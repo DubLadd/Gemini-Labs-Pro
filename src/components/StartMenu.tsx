@@ -19,8 +19,13 @@ import {
   Zap,
   Gamepad2,
   Layers,
+  Github,
   HelpCircle,
+  LogIn,
+  LogOut,
+  Cloud,
 } from 'lucide-react';
+import { useFirebase } from '../firebase/FirebaseContext';
 
 interface StartMenuProps {
   isOpen: boolean;
@@ -35,6 +40,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   onLaunchApp,
   onShowPowerDialog,
 }) => {
+  const { user, signInWithGoogle, logout } = useFirebase();
   const [searchQuery, setSearchQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -87,6 +93,8 @@ export const StartMenu: React.FC<StartMenuProps> = ({
         return <Gamepad2 {...props} />;
       case 'Layers':
         return <Layers {...props} />;
+      case 'Github':
+        return <Github {...props} />;
       default:
         return <HelpCircle {...props} />;
     }
@@ -254,15 +262,45 @@ export const StartMenu: React.FC<StartMenuProps> = ({
 
       {/* Start Menu Footer: Profile & Power */}
       <div className="pt-3 border-t border-white/10 flex items-center justify-between mt-auto shrink-0">
-        <div className="flex items-center space-x-3 px-2 py-1.5 rounded-lg hover:bg-white/5 cursor-pointer transition-colors">
-          <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-cyan-500 to-indigo-500 flex items-center justify-center font-bold text-xs shadow text-white">
-            G
+        {user ? (
+          <div className="flex items-center space-x-2.5 px-2 py-1.5 rounded-xl hover:bg-white/5 transition-colors group">
+            {user.photoURL ? (
+              <img
+                src={user.photoURL}
+                alt={user.displayName || 'User'}
+                className="w-7 h-7 rounded-full border border-cyan-400/40 object-cover"
+              />
+            ) : (
+              <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-cyan-500 to-indigo-500 flex items-center justify-center font-bold text-xs shadow text-white">
+                {user.displayName?.[0] || 'U'}
+              </div>
+            )}
+            <div className="text-left min-w-0 max-w-[170px]">
+              <p className="text-xs font-semibold text-white leading-tight truncate">
+                {user.displayName || 'Google Account'}
+              </p>
+              <p className="text-[10px] text-cyan-400 flex items-center gap-1">
+                <Cloud className="w-3 h-3 text-emerald-400" />
+                <span className="truncate">Cloud Synced</span>
+              </p>
+            </div>
+            <button
+              onClick={() => logout()}
+              className="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 hover:text-rose-400 transition-colors ml-1 cursor-pointer"
+              title="Sign Out"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
           </div>
-          <div className="text-left">
-            <p className="text-xs font-medium text-slate-200 leading-tight">Labs Explorer</p>
-            <p className="text-[10px] text-cyan-400">Signed In · Tier Pro</p>
-          </div>
-        </div>
+        ) : (
+          <button
+            onClick={() => signInWithGoogle()}
+            className="flex items-center space-x-2 px-3 py-1.5 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/30 text-xs font-medium transition-all group cursor-pointer"
+          >
+            <LogIn className="w-3.5 h-3.5 group-hover:scale-110 transition-transform" />
+            <span>Sign in with Google</span>
+          </button>
+        )}
 
         <div className="flex items-center space-x-1">
           <button

@@ -5,6 +5,7 @@ export interface FileItem {
   extension: 'md' | 'ts' | 'json' | 'txt' | 'js' | 'png' | 'html' | 'css' | 'py' | string;
   size: string;
   modified: string;
+  created?: string;
   content: string;
 }
 

@@ -585,6 +585,83 @@ export const DEFAULT_MINI_APPS: MiniAppDefinition[] = [
     tags: ['Shooter', 'Sci-Fi', 'Space', 'Arcade'],
     author: 'Arcade Engine',
   },
+  {
+    id: 'github-butler',
+    title: 'GitHub Butler: Repos & Live Web IDE',
+    shortTitle: 'GitHub Butler',
+    version: '1.2.0',
+    genre: 'Custom',
+    icon: 'Github',
+    color: 'from-slate-800 via-gray-900 to-emerald-700',
+    description: 'Integrate GitHub with Personal Access Token, test authentication, list repos, edit code with multi-tab editor, and run live sandbox previews for GitHub Pages and web apps.',
+    code: `// GitHub Butler Mini App Web Engine Runner
+function init(engine) {
+  engine.state = {
+    title: 'GitHub Butler IDE',
+    status: 'Ready to connect GitHub Token or explore demo repositories.',
+    reposCount: 3,
+  };
+}
+
+function update(engine, dt) {
+  engine.time = (engine.time || 0) + dt;
+}
+
+function render(engine, ctx) {
+  ctx.fillStyle = '#090d16';
+  ctx.fillRect(0, 0, 700, 525);
+
+  const grad = ctx.createLinearGradient(0, 0, 700, 0);
+  grad.addColorStop(0, '#0f172a');
+  grad.addColorStop(0.5, '#1e293b');
+  grad.addColorStop(1, '#065f46');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 700, 70);
+
+  ctx.fillStyle = '#34d399';
+  ctx.font = 'bold 22px system-ui, sans-serif';
+  ctx.fillText('🐙 GitHub Butler // Web IDE & Pages', 24, 44);
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '13px monospace';
+  ctx.fillText('Token Management • Repositories • Multi-Tab Editor • Live Preview', 24, 110);
+
+  const cards = [
+    { title: 'Personal Access Token', desc: 'Secure token test, validation, rate limits & OAuth scopes', color: '#38bdf8', y: 140 },
+    { title: 'Repository Management', desc: 'List public & private repos, branch switching, file tree', color: '#a855f7', y: 220 },
+    { title: 'Code Editor & Commit', desc: 'Syntax tabs, line numbers, word wrap, direct git commit & push', color: '#f59e0b', y: 300 },
+    { title: 'Live GitHub Pages Sandbox', desc: 'Real-time HTML/CSS/JS sandbox, responsive frames & console logs', color: '#10b981', y: 380 },
+  ];
+
+  for (const c of cards) {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(24, c.y, 652, 64, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = c.color;
+    ctx.font = 'bold 15px system-ui, sans-serif';
+    ctx.fillText('● ' + c.title, 40, c.y + 26);
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillText(c.desc, 40, c.y + 48);
+  }
+
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = 'bold 12px monospace';
+  ctx.fillText('CLICK [OPEN FULL IDE] ABOVE TO LAUNCH THE INTERACTIVE GITHUB BUTLER WORKSPACE', 24, 490);
+}`,
+    upgradesApplied: ['GitHub Token PAT Authentication', 'REST API Repository Fetching', 'Multi-Tab Code Editor', 'Live GitHub Pages Sandbox Preview'],
+    createdAt: '2026-03-09T10:00:00Z',
+    updatedAt: '2026-03-09T21:00:00Z',
+    isPinnedToDesktop: true,
+    tags: ['GitHub', 'IDE', 'Web', 'Pages', 'Editor', 'REST API'],
+    author: 'Google Labs Butler',
+  },
 ];
 
 /**
@@ -602,14 +679,30 @@ export function getInstalledMiniApps(): MiniAppDefinition[] {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(DEFAULT_MINI_APPS));
       return DEFAULT_MINI_APPS;
     }
+
+    // Merge any newly introduced default apps that aren't yet in user's saved list
+    const existingIds = new Set(parsed.map((a) => a.id));
+    const merged = [...parsed];
+    DEFAULT_MINI_APPS.forEach((def) => {
+      if (!existingIds.has(def.id)) {
+        merged.push(def);
+      }
+    });
+
     // Verify each app has valid code and id, repairing corrupted entries
-    return parsed.map((app) => {
+    const validated = merged.map((app) => {
       if (!app.code || typeof app.code !== 'string' || app.code.trim().length === 0) {
         const fallback = DEFAULT_MINI_APPS.find((d) => d.id === app.id) || DEFAULT_MINI_APPS[0];
         return { ...app, code: fallback.code };
       }
       return app;
     });
+
+    if (merged.length > parsed.length) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(validated));
+    }
+
+    return validated;
   } catch (err) {
     console.warn('Failed to load mini apps, restoring defaults', err);
     return DEFAULT_MINI_APPS;

@@ -22,6 +22,7 @@ import {
   Zap,
   Gamepad2,
   Layers,
+  Github,
   HelpCircle,
 } from 'lucide-react';
 
@@ -87,6 +88,8 @@ export const Taskbar: React.FC<TaskbarProps> = ({
         return <Gamepad2 {...props} />;
       case 'Layers':
         return <Layers {...props} />;
+      case 'Github':
+        return <Github {...props} />;
       default:
         return <HelpCircle {...props} />;
     }

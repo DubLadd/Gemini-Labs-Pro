@@ -127,6 +127,15 @@ export const APPS: Record<string, AppConfig> = {
     defaultWidth: 1020,
     defaultHeight: 680,
   },
+  github_butler: {
+    id: 'github_butler',
+    title: 'GitHub Butler // Repos, Code Editor & Live Web IDE',
+    shortTitle: 'GitHub Butler',
+    icon: 'Github',
+    color: 'from-slate-800 via-gray-900 to-emerald-700',
+    defaultWidth: 1100,
+    defaultHeight: 720,
+  },
 };
 
 export const WALLPAPERS: WallpaperPreset[] = [

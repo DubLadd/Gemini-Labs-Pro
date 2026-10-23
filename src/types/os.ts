@@ -12,7 +12,8 @@ export type AppId =
   | 'brainstormer'
   | 'arcade'
   | 'ascii'
-  | 'miniapps';
+  | 'miniapps'
+  | 'github_butler';
 
 export interface AppConfig {
   id: AppId;

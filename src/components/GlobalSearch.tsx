@@ -35,6 +35,7 @@ import {
   FolderKanban,
   Atom,
   Gamepad2,
+  Github,
   HelpCircle,
   Play,
   Pin,
@@ -333,6 +334,8 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
         return <Gamepad2 {...props} />;
       case 'Layers':
         return <Layers {...props} />;
+      case 'Github':
+        return <Github {...props} />;
       default:
         return <HelpCircle {...props} />;
     }

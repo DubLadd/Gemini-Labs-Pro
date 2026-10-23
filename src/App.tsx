@@ -34,6 +34,7 @@ import { BrainstormerApp } from './components/apps/BrainstormerApp';
 import { ArcadeApp } from './components/apps/ArcadeApp';
 import { AsciiApp } from './components/apps/AsciiApp';
 import { MiniAppsApp } from './components/apps/MiniAppsApp';
+import { GithubButlerApp } from './components/apps/GithubButlerApp';
 import { PerformanceWidget } from './components/PerformanceWidget';
 import {
   MiniAppDefinition,
@@ -56,6 +57,7 @@ import {
   Gamepad2,
   Layers,
   Shield,
+  Github,
   HelpCircle,
 } from 'lucide-react';
 
@@ -504,6 +506,8 @@ export default function App() {
         return <Layers {...props} />;
       case 'Shield':
         return <Shield {...props} />;
+      case 'Github':
+        return <Github {...props} />;
       default:
         return <HelpCircle {...props} />;
     }
@@ -642,6 +646,7 @@ export default function App() {
                     }}
                   />
                 )}
+                {win.id === 'github_butler' && <GithubButlerApp onShowToast={showToast} />}
               </WindowFrame>
             );
           })}
