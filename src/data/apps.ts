@@ -154,6 +154,24 @@ export const APPS: Record<string, AppConfig> = {
     defaultWidth: 1060,
     defaultHeight: 700,
   },
+  neural_mesh: {
+    id: 'neural_mesh',
+    title: 'NeuralMesh // OS Equilibrium & Swarm Intelligence',
+    shortTitle: 'NeuralMesh',
+    icon: 'Network',
+    color: 'from-cyan-500 via-teal-500 to-indigo-600',
+    defaultWidth: 1100,
+    defaultHeight: 720,
+  },
+  orchestrator: {
+    id: 'orchestrator',
+    title: 'ARCHITECT-X // Master Orchestrator Agent',
+    shortTitle: 'Master AI',
+    icon: 'Bot',
+    color: 'from-violet-600 via-fuchsia-600 to-cyan-500',
+    defaultWidth: 1120,
+    defaultHeight: 740,
+  },
 };
 
 export const WALLPAPERS: WallpaperPreset[] = [

@@ -15,7 +15,9 @@ export type AppId =
   | 'miniapps'
   | 'github_butler'
   | 'mixeros'
-  | 'meme_gen';
+  | 'meme_gen'
+  | 'neural_mesh'
+  | 'orchestrator';
 
 export interface AppConfig {
   id: AppId;

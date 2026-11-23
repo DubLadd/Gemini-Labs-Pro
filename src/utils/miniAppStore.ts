@@ -814,6 +814,158 @@ function render(engine, ctx) {
     tags: ['Meme', 'AI', 'Fun', 'Studio', 'Shitpost'],
     author: 'LabsOS Meme Syndicate',
   },
+  {
+    id: 'neural_mesh',
+    title: 'NeuralMesh: OS Equilibrium & Swarm Intelligence',
+    shortTitle: 'NeuralMesh',
+    version: '3.0.0',
+    genre: 'Custom',
+    icon: 'Network',
+    color: 'from-cyan-500 via-teal-500 to-indigo-600',
+    description: 'Reflective OS state bus providing real-time resource balancing, metabolic telemetry, and inter-app collaboration across LabsOS.',
+    code: `// NeuralMesh OS Equilibrium Engine
+function init(engine) {
+  engine.state = {
+    title: 'NeuralMesh Equilibrium Hub',
+    status: 'Reflective state bus active across all OS subsystems.',
+  };
+}
+
+function update(engine, dt) {
+  engine.time = (engine.time || 0) + dt;
+}
+
+function render(engine, ctx) {
+  ctx.fillStyle = '#030712';
+  ctx.fillRect(0, 0, 700, 525);
+
+  const grad = ctx.createLinearGradient(0, 0, 700, 0);
+  grad.addColorStop(0, '#06b6d4');
+  grad.addColorStop(0.5, '#0d9488');
+  grad.addColorStop(1, '#4f46e5');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 700, 75);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 22px system-ui, sans-serif';
+  ctx.fillText('🌐 NeuralMesh // OS Equilibrium & Collaboration', 24, 46);
+
+  ctx.fillStyle = '#a5f3fc';
+  ctx.font = '12px monospace';
+  ctx.fillText('Reflective State Bus • Metabolic Load Balancing • Cross-App Synergy', 24, 112);
+
+  const pillars = [
+    { title: '🔄 Reflective State Bus', desc: 'Real-time telemetry broadcast across GitHub Butler, MixerOS, MemeGen & Files', color: '#22d3ee', y: 145 },
+    { title: '⚖️ Metabolic Load Balancing', desc: 'Dynamic CPU/GPU throttling and memory conservation based on focus', color: '#2dd4bf', y: 225 },
+    { title: '🤝 Cross-App Collaboration', desc: 'Direct data pipes connecting audio analysis, code generation, and meme publishing', color: '#818cf8', y: 305 },
+    { title: '🧠 Autonomous Swarm Tuning', desc: 'Self-healing heuristics ensuring 99.9% neural link stability', color: '#f472b6', y: 385 },
+  ];
+
+  for (const p of pillars) {
+    ctx.fillStyle = 'rgba(6, 182, 212, 0.08)';
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.25)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(24, p.y, 652, 66, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = p.color;
+    ctx.font = 'bold 15px system-ui, sans-serif';
+    ctx.fillText('● ' + p.title, 40, p.y + 27);
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillText(p.desc, 40, p.y + 50);
+  }
+
+  ctx.fillStyle = '#22d3ee';
+  ctx.font = 'bold 12px monospace';
+  ctx.fillText('CLICK [LAUNCH NEURAL MESH] ABOVE TO ACCESS THE FULL EQUILIBRIUM DASHBOARD', 24, 495);
+}`,
+    upgradesApplied: ['Reflective State Bus', 'Metabolic Balancer', 'Cross-App Pipe', 'Swarm Heuristics'],
+    createdAt: '2026-03-09T16:00:00Z',
+    updatedAt: '2026-03-09T23:30:00Z',
+    isPinnedToDesktop: true,
+    tags: ['OS', 'AI', 'Neural', 'Equilibrium', 'Collaboration'],
+    author: 'LabsOS Core Architecture',
+  },
+  {
+    id: 'orchestrator',
+    title: 'ARCHITECT-X: Master Orchestrator Agent',
+    shortTitle: 'Master AI',
+    version: '4.0.0',
+    genre: 'Custom',
+    icon: 'Bot',
+    color: 'from-violet-600 via-fuchsia-600 to-cyan-500',
+    description: 'Centralized AI Master Orchestrator for LabsOS. Conversational agent that executes tasks, builds components, and orchestrates cross-app workflows.',
+    code: `// ARCHITECT-X Master Orchestrator Engine
+function init(engine) {
+  engine.state = {
+    title: 'ARCHITECT-X Master Command',
+    status: 'Ready to execute system-wide orchestration & builds.',
+  };
+}
+
+function update(engine, dt) {
+  engine.time = (engine.time || 0) + dt;
+}
+
+function render(engine, ctx) {
+  ctx.fillStyle = '#05030a';
+  ctx.fillRect(0, 0, 700, 525);
+
+  const grad = ctx.createLinearGradient(0, 0, 700, 0);
+  grad.addColorStop(0, '#7c3aed');
+  grad.addColorStop(0.5, '#c084fc');
+  grad.addColorStop(1, '#06b6d4');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 700, 75);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 22px system-ui, sans-serif';
+  ctx.fillText('🤖 ARCHITECT-X // Master AI Orchestrator', 24, 46);
+
+  ctx.fillStyle = '#e9d5ff';
+  ctx.font = '12px monospace';
+  ctx.fillText('Conversational Command • Autonomous Execution • Cross-App Synthesis', 24, 112);
+
+  const capabilities = [
+    { title: '💬 Conversational Command Center', desc: 'Chat naturally with Architect-X to analyze, build, and deploy OS changes', color: '#c084fc', y: 145 },
+    { title: '⚡ Autonomous Execution Engine', desc: 'Directly invoke GitHub Butler commits, MixerOS audio analysis & MemeGen art', color: '#f43f5e', y: 225 },
+    { title: '🔄 Self-Balancing Feedback Loop', desc: 'Reflectively aware of system metabolic load and resource equilibrium', color: '#38bdf8', y: 305 },
+    { title: '🚀 One-Click Code & App Builder', desc: 'Synthesizes standalone React/HTML mini apps and injects them instantly into LabsOS', color: '#34d399', y: 385 },
+  ];
+
+  for (const c of capabilities) {
+    ctx.fillStyle = 'rgba(124, 58, 237, 0.1)';
+    ctx.strokeStyle = 'rgba(192, 132, 252, 0.3)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(24, c.y, 652, 66, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = c.color;
+    ctx.font = 'bold 15px system-ui, sans-serif';
+    ctx.fillText('● ' + c.title, 40, c.y + 27);
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillText(c.desc, 40, c.y + 50);
+  }
+
+  ctx.fillStyle = '#c084fc';
+  ctx.font = 'bold 12px monospace';
+  ctx.fillText('CLICK [LAUNCH MASTER ORCHESTRATOR] ABOVE TO ENGAGE THE AI COMMANDER', 24, 495);
+}`,
+    upgradesApplied: ['Conversational Agent', 'Autonomous Execution', 'Reflective Feedback Loop', 'App Builder'],
+    createdAt: '2026-03-09T18:00:00Z',
+    updatedAt: '2026-03-09T23:59:00Z',
+    isPinnedToDesktop: true,
+    tags: ['AI', 'Orchestrator', 'Master', 'Agent', 'Automation'],
+    author: 'LabsOS Core AI',
+  },
 ];
 
 /**
