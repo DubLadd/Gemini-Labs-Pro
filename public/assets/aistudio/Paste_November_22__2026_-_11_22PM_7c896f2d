@@ -1,0 +1,819 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  Code,
+  Play,
+  Download,
+  Copy,
+  Check,
+  FolderOpen,
+  Save,
+  Trash2,
+  Smartphone,
+  Monitor,
+  Sparkles,
+  FileCode,
+  Settings,
+  RefreshCw,
+  Terminal,
+  Zap,
+  Bot,
+  Loader2,
+  Image as ImageIcon
+} from 'lucide-react';
+
+interface Project {
+  id: string;
+  name: string;
+  code: string;
+  updatedAt: number;
+  config: PageConfig;
+  thumbnail?: string;
+}
+
+interface PageConfig {
+  title: string;
+  description: string;
+  includeTailwind: boolean;
+  includeLucide: boolean;
+  includeGoogleFonts: boolean;
+  customCss: string;
+  customJs: string;
+}
+
+const DEFAULT_CONFIG: PageConfig = {
+  title: "HTML Hacker Standalone App",
+  description: "Built with HTML Hacker - Self-contained React App",
+  includeTailwind: true,
+  includeLucide: true,
+  includeGoogleFonts: true,
+  customCss: "body { background-color: #0f172a; color: #f8fafc; font-family: 'Inter', sans-serif; }",
+  customJs: ""
+};
+
+const SAMPLE_TEMPLATES = [
+  {
+    name: "🚀 Cyber Dashboard",
+    description: "Futuristic analytics dashboard with interactive charts, stat cards, and status feeds.",
+    code: `function CyberDashboard() {
+  const [stats, setStats] = useState({ cpu: 42, memory: 78, network: 1.2, activeNodes: 1420 });
+  const [logs, setLogs] = useState([
+    { id: 1, text: "System initialized successfully", time: "10:42:01", type: "success" },
+    { id: 2, text: "Secure tunnel established on port 443", time: "10:42:15", type: "info" }
+  ]);
+  const [inputVal, setInputVal] = useState("");
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setStats(prev => ({
+        ...prev,
+        cpu: Math.floor(30 + Math.random() * 40),
+        memory: Math.floor(70 + Math.random() * 15)
+      }));
+    }, 3000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const addLog = (e) => {
+    e.preventDefault();
+    if (!inputVal.trim()) return;
+    setLogs([{ id: Date.now(), text: inputVal, time: new Date().toLocaleTimeString(), type: "info" }, ...logs]);
+    setInputVal("");
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 p-6 font-sans">
+      <header className="flex justify-between items-center border-b border-cyan-500/30 pb-4 mb-8">
+        <div className="flex items-center space-x-3">
+          <div className="p-2 bg-cyan-500/10 border border-cyan-500/50 rounded-lg text-cyan-400">
+            <svg className="w-6 h-6 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+          </div>
+          <div>
+            <h1 className="text-2xl font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-emerald-400">CYBER.GRID // OS</h1>
+            <p className="text-xs text-slate-400">Autonomous Infrastructure Monitor</p>
+          </div>
+        </div>
+      </header>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+        <div className="bg-slate-900/80 border border-cyan-500/30 rounded-xl p-5 shadow-lg">
+          <p className="text-xs font-mono text-slate-400 uppercase tracking-wider mb-1">CPU Load</p>
+          <div className="text-3xl font-black text-cyan-400">{stats.cpu}%</div>
+        </div>
+        <div className="bg-slate-900/80 border border-cyan-500/30 rounded-xl p-5 shadow-lg">
+          <p className="text-xs font-mono text-slate-400 uppercase tracking-wider mb-1">Memory Usage</p>
+          <div className="text-3xl font-black text-emerald-400">{stats.memory}%</div>
+        </div>
+        <div className="bg-slate-900/80 border border-cyan-500/30 rounded-xl p-5 shadow-lg">
+          <p className="text-xs font-mono text-slate-400 uppercase tracking-wider mb-1">Active Clusters</p>
+          <div className="text-3xl font-black text-amber-400">{stats.activeNodes}</div>
+        </div>
+      </div>
+    </div>
+  );
+}`
+  }
+];
+
+export default function App() {
+  const [projects, setProjects] = useState<Project[]>(() => {
+    const saved = localStorage.getItem('html_hacker_projects_v2');
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch (e) {
+        console.error(e);
+      }
+    }
+    return [
+      {
+        id: '1',
+        name: 'Cyber Dashboard App',
+        code: SAMPLE_TEMPLATES[0].code,
+        updatedAt: Date.now(),
+        config: DEFAULT_CONFIG
+      }
+    ];
+  });
+
+  const [currentId, setCurrentId] = useState<string>(projects[0]?.id || '1');
+  const [code, setCode] = useState<string>(projects[0]?.code || SAMPLE_TEMPLATES[0].code);
+  const [config, setConfig] = useState<PageConfig>(projects[0]?.config || DEFAULT_CONFIG);
+  const [projectName, setProjectName] = useState<string>(projects[0]?.name || 'Cyber Dashboard App');
+  
+  const [activeTab, setActiveTab] = useState<'editor' | 'config' | 'files' | 'templates'>('editor');
+  const [viewMode, setViewMode] = useState<'desktop' | 'mobile'>('desktop');
+  const [copied, setCopied] = useState<boolean>(false);
+  const [showRawModal, setShowRawModal] = useState<boolean>(false);
+  const [generatedHtmlContent, setGeneratedHtmlContent] = useState<string>('');
+
+  // Gemini AI state
+  const [showAiModal, setShowAiModal] = useState<boolean>(false);
+  const [aiPrompt, setAiPrompt] = useState<string>('');
+  const [aiLoading, setAiLoading] = useState<boolean>(false);
+
+  useEffect(() => {
+    const proj = projects.find(p => p.id === currentId);
+    if (proj) {
+      setCode(proj.code);
+      setConfig(proj.config || DEFAULT_CONFIG);
+      setProjectName(proj.name);
+    }
+  }, [currentId]);
+
+  // Generate thumbnail using Canvas API
+  const generateThumbnail = (name: string): string => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 300;
+    canvas.height = 180;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return '';
+
+    // Background gradient
+    const grad = ctx.createLinearGradient(0, 0, 300, 180);
+    grad.addColorStop(0, '#0f172a');
+    grad.addColorStop(1, '#1e293b');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 300, 180);
+
+    // Accent line
+    ctx.fillStyle = '#06b6d4';
+    ctx.fillRect(0, 0, 300, 6);
+
+    // Title
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 16px Inter, sans-serif';
+    ctx.fillText(name.length > 22 ? name.substring(0, 20) + '...' : name, 20, 50);
+
+    // Subtitle / badge
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '12px monospace';
+    ctx.fillText('STANDALONE REACT APP', 20, 78);
+
+    // Decorative UI boxes
+    ctx.fillStyle = '#0891b2';
+    ctx.roundRect(20, 100, 120, 50, 8);
+    ctx.fill();
+
+    ctx.fillStyle = '#059669';
+    ctx.roundRect(150, 100, 130, 50, 8);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 12px Inter, sans-serif';
+    ctx.fillText('HTML HACKER', 35, 130);
+    ctx.fillText('PREVIEW', 175, 130);
+
+    return canvas.toDataURL('image/png');
+  };
+
+  const saveCurrentProject = () => {
+    const thumb = generateThumbnail(projectName);
+    setProjects(projects.map(p => p.id === currentId ? { ...p, code, config, name: projectName, updatedAt: Date.now(), thumbnail: thumb } : p));
+    localStorage.setItem('html_hacker_projects_v2', JSON.stringify(projects));
+    alert('Project saved with thumbnail successfully!');
+  };
+
+  const createNewProject = () => {
+    const newId = String(Date.now());
+    const thumb = generateThumbnail('New Component');
+    const newProj: Project = {
+      id: newId,
+      name: 'New React Component',
+      code: `function NewComponent() {
+  const [count, setCount] = useState(0);
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center p-6 font-sans">
+      <div className="bg-slate-900 border border-cyan-500/40 p-8 rounded-2xl shadow-2xl text-center max-w-md w-full">
+        <h1 className="text-2xl font-black text-cyan-400 mb-2">Hello HTML Hacker!</h1>
+        <p className="text-slate-400 text-sm mb-6">Edit this component and watch it compile instantly into a standalone HTML file.</p>
+        <div className="text-4xl font-mono font-bold text-emerald-400 mb-6">{count}</div>
+        <button 
+          onClick={() => setCount(count + 1)}
+          className="w-full bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold py-3 rounded-xl transition-colors shadow-lg"
+        >
+          Increment Count
+        </button>
+      </div>
+    </div>
+  );
+}`,
+      updatedAt: Date.now(),
+      config: DEFAULT_CONFIG,
+      thumbnail: thumb
+    };
+    const updated = [newProj, ...projects];
+    setProjects(updated);
+    localStorage.setItem('html_hacker_projects_v2', JSON.stringify(updated));
+    setCurrentId(newId);
+    setCode(newProj.code);
+    setProjectName(newProj.name);
+    setConfig(newProj.config);
+  };
+
+  const deleteProject = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (projects.length <= 1) {
+      alert('You must keep at least one project.');
+      return;
+    }
+    if (confirm('Are you sure you want to delete this project?')) {
+      const next = projects.filter(p => p.id !== id);
+      setProjects(next);
+      localStorage.setItem('html_hacker_projects_v2', JSON.stringify(next));
+      if (currentId === id) {
+        setCurrentId(next[0].id);
+      }
+    }
+  };
+
+  const loadTemplate = (tmplCode: string, name: string) => {
+    setCode(tmplCode);
+    setProjectName(name);
+    setActiveTab('editor');
+  };
+
+  const handleAiGenerate = async () => {
+    if (!aiPrompt.trim()) return;
+    setAiLoading(true);
+    try {
+      const res = await fetch('/api/gemini/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: aiPrompt, currentCode: code })
+      });
+      const data = await res.json();
+      if (data.text) {
+        // Clean markdown fences if any
+        let clean = data.text.replace(/```javascript|```typescript|```jsx|```tsx|```/g, '').trim();
+        setCode(clean);
+        setShowAiModal(false);
+        setAiPrompt('');
+      } else {
+        alert(data.error || 'Failed to generate code.');
+      }
+    } catch (e: any) {
+      console.error(e);
+      alert('Gemini API request failed: ' + e.message);
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const generateStandaloneHtml = (): string => {
+    let cleanCode = code
+      .replace(/^import\s+.*?;\s*$/gm, '')
+      .replace(/^export\s+default\s+/gm, '')
+      .replace(/^export\s+/gm, '');
+
+    const match = cleanCode.match(/function\s+([A-Za-z0-9_]+)\s*\(/);
+    const componentName = match ? match[1] : 'App';
+
+    return "<!DOCTYPE html>\n" +
+      "<html lang=\"en\">\n" +
+      "<head>\n" +
+      "  <meta charset=\"UTF-8\">\n" +
+      "  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n" +
+      "  <title>" + config.title + "</title>\n" +
+      "  <meta name=\"description\" content=\"" + config.description + "\">\n" +
+      (config.includeTailwind ? "  <script src=\"https://cdn.tailwindcss.com\"></script>\n" : "") +
+      (config.includeGoogleFonts ? "  <link href=\"https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;900&display=swap\" rel=\"stylesheet\">\n" : "") +
+      (config.includeLucide ? "  <script src=\"https://unpkg.com/lucide@latest\"></script>\n" : "") +
+      "  <style>\n" + config.customCss + "\n  </style>\n" +
+      "</head>\n" +
+      "<body>\n" +
+      "  <div id=\"root\"></div>\n" +
+      "  <script crossorigin src=\"https://unpkg.com/react@18/umd/react.production.min.js\"></script>\n" +
+      "  <script crossorigin src=\"https://unpkg.com/react-dom@18/umd/react-dom.production.min.js\"></script>\n" +
+      "  <script src=\"https://unpkg.com/@babel/standalone/babel.min.js\"></script>\n" +
+      "  <script>\n" +
+      "    const { useState, useEffect, useRef, useMemo, useCallback } = React;\n" +
+      "  </script>\n" +
+      "  <script type=\"text/babel\">\n" +
+      "    try {\n" +
+      cleanCode + "\n" +
+      "      const rootElement = document.getElementById('root');\n" +
+      "      if (rootElement) {\n" +
+      "        const root = ReactDOM.createRoot(rootElement);\n" +
+      "        root.render(React.createElement(" + componentName + "));\n" +
+      "      }\n" +
+      "    } catch (err) {\n" +
+      "      console.error(err);\n" +
+      "      document.getElementById('root').innerHTML = '<div style=\"padding:24px;background:#450a0a;color:#fca5a5;font-family:monospace;\"><h3>Compilation Error</h3><pre>' + err.message + '</pre></div>';\n" +
+      "    }\n" +
+      "  </script>\n" +
+      (config.customJs ? "  <script>" + config.customJs + "</script>\n" : "") +
+      "</body>\n" +
+      "</html>";
+  };
+
+  const handleDownload = () => {
+    const html = generateStandaloneHtml();
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = projectName.toLowerCase().replace(/\\s+/g, '-') + '.html';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCopyCode = () => {
+    const html = generateStandaloneHtml();
+    navigator.clipboard.writeText(html);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const content = event.target?.result as string;
+      if (content) {
+        const newId = String(Date.now());
+        const thumb = generateThumbnail(file.name);
+        const newProj: Project = {
+          id: newId,
+          name: file.name.replace(/\\.[^/.]+$/, ""),
+          code: content,
+          updatedAt: Date.now(),
+          config: DEFAULT_CONFIG,
+          thumbnail: thumb
+        };
+        const updated = [newProj, ...projects];
+        setProjects(updated);
+        localStorage.setItem('html_hacker_projects_v2', JSON.stringify(updated));
+        setCurrentId(newId);
+        setCode(content);
+        setProjectName(newProj.name);
+        alert('File uploaded and loaded into editor successfully!');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
+      {/* Top Navbar */}
+      <header className="bg-slate-900 border-b border-cyan-500/30 px-6 py-3 flex items-center justify-between sticky top-0 z-50 shadow-lg shadow-cyan-950/40">
+        <div className="flex items-center space-x-3">
+          <div className="p-2 bg-gradient-to-br from-cyan-500 to-emerald-500 rounded-xl text-slate-950 font-black shadow-lg shadow-cyan-500/20">
+            <Terminal className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="flex items-center space-x-2">
+              <span className="text-base font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-emerald-400">HTML HACKER</span>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/30 text-cyan-400">STUDIO</span>
+            </div>
+            <p className="text-[11px] text-slate-400">Standalone React-to-HTML Packager & Live Studio</p>
+          </div>
+        </div>
+
+        <div className="flex items-center space-x-3">
+          <button
+            onClick={() => setShowAiModal(true)}
+            className="flex items-center space-x-1.5 px-3 py-1.5 bg-gradient-to-r from-purple-500 to-cyan-500 hover:opacity-95 text-slate-950 rounded-lg text-xs font-bold shadow-lg shadow-purple-500/20 transition-all"
+          >
+            <Bot className="w-4 h-4" />
+            <span>Generate with AI</span>
+          </button>
+          <button
+            onClick={saveCurrentProject}
+            className="flex items-center space-x-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-medium border border-slate-700 transition-colors"
+          >
+            <Save className="w-3.5 h-3.5 text-emerald-400" />
+            <span className="hidden sm:inline">Save</span>
+          </button>
+          <button
+            onClick={() => {
+              setGeneratedHtmlContent(generateStandaloneHtml());
+              setShowRawModal(true);
+            }}
+            className="flex items-center space-x-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-medium border border-slate-700 transition-colors"
+          >
+            <FileCode className="w-3.5 h-3.5 text-amber-400" />
+            <span className="hidden sm:inline">Inspect HTML</span>
+          </button>
+          <button
+            onClick={handleDownload}
+            className="flex items-center space-x-2 px-4 py-2 bg-gradient-to-r from-cyan-500 to-emerald-500 hover:opacity-95 text-slate-950 rounded-lg text-xs font-black shadow-lg shadow-cyan-500/25 transition-all"
+          >
+            <Download className="w-4 h-4" />
+            <span>Download HTML</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Main Workspace */}
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
+        {/* Left Pane: Code Editor & Settings */}
+        <div className="lg:col-span-6 xl:col-span-6 bg-slate-900 border-r border-slate-800 flex flex-col h-[calc(100vh-65px)]">
+          {/* Editor Header / Tabs */}
+          <div className="bg-slate-950 px-4 py-2.5 border-b border-slate-800 flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center space-x-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
+              <button
+                onClick={() => setActiveTab('editor')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center space-x-1.5 ${activeTab === 'editor' ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/40' : 'text-slate-400 hover:text-slate-200'}`}
+              >
+                <Code className="w-3.5 h-3.5" />
+                <span>Editor</span>
+              </button>
+              <button
+                onClick={() => setActiveTab('templates')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center space-x-1.5 ${activeTab === 'templates' ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/40' : 'text-slate-400 hover:text-slate-200'}`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Templates</span>
+              </button>
+              <button
+                onClick={() => setActiveTab('config')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center space-x-1.5 ${activeTab === 'config' ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/40' : 'text-slate-400 hover:text-slate-200'}`}
+              >
+                <Settings className="w-3.5 h-3.5" />
+                <span>CDN & Meta</span>
+              </button>
+              <button
+                onClick={() => setActiveTab('files')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center space-x-1.5 ${activeTab === 'files' ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/40' : 'text-slate-400 hover:text-slate-200'}`}
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                <span>Projects</span>
+              </button>
+            </div>
+
+            {activeTab === 'editor' && (
+              <div className="flex items-center space-x-2">
+                <input
+                  type="text"
+                  value={projectName}
+                  onChange={e => setProjectName(e.target.value)}
+                  className="bg-slate-900 border border-slate-700 px-3 py-1 rounded-lg text-xs text-slate-200 focus:outline-none focus:border-cyan-400 font-mono w-40"
+                  placeholder="Project Name"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Tab Content */}
+          <div className="flex-1 overflow-y-auto p-4 flex flex-col">
+            {activeTab === 'editor' && (
+              <div className="flex-1 flex flex-col h-full">
+                <div className="flex justify-between items-center mb-2 text-xs text-slate-400 font-mono">
+                  <span>React JSX Component Code (.tsx / .jsx)</span>
+                  <div className="flex items-center space-x-2">
+                    <label className="cursor-pointer bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded border border-slate-700 text-slate-300 transition-colors flex items-center space-x-1">
+                      <FolderOpen className="w-3 h-3 text-cyan-400" />
+                      <span>Upload File</span>
+                      <input type="file" accept=".jsx,.tsx,.js,.html,.txt" onChange={handleFileUpload} className="hidden" />
+                    </label>
+                  </div>
+                </div>
+                <textarea
+                  value={code}
+                  onChange={e => setCode(e.target.value)}
+                  className="flex-1 w-full bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs text-cyan-300 leading-relaxed focus:outline-none focus:border-cyan-500/50 resize-none shadow-inner"
+                  placeholder="Paste or write your React component here..."
+                  spellCheck={false}
+                />
+              </div>
+            )}
+
+            {activeTab === 'templates' && (
+              <div className="space-y-4">
+                <h3 className="text-sm font-bold text-cyan-400 mb-2">Preset React Components</h3>
+                <p className="text-xs text-slate-400 mb-4">Select a pre-built production-grade template to load instantly into the editor.</p>
+                <div className="grid grid-cols-1 gap-4">
+                  {SAMPLE_TEMPLATES.map((tmpl, idx) => (
+                    <div key={idx} className="bg-slate-950 border border-slate-800 hover:border-cyan-500/50 rounded-xl p-5 transition-all flex flex-col justify-between">
+                      <div>
+                        <h4 className="text-base font-bold text-slate-100 mb-1">{tmpl.name}</h4>
+                        <p className="text-xs text-slate-400 mb-4">{tmpl.description}</p>
+                      </div>
+                      <button
+                        onClick={() => loadTemplate(tmpl.code, tmpl.name.replace(/[^a-zA-Z0-9 ]/g, '').trim())}
+                        className="self-start px-4 py-2 bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-400 border border-cyan-500/40 rounded-lg text-xs font-bold transition-colors flex items-center space-x-2"
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        <span>Load Template</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'config' && (
+              <div className="space-y-5 max-w-xl">
+                <h3 className="text-sm font-bold text-cyan-400 mb-2">Standalone HTML Head & CDN Config</h3>
+                
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-mono text-slate-400 mb-1">Page Title</label>
+                    <input
+                      type="text"
+                      value={config.title}
+                      onChange={e => setConfig({ ...config, title: e.target.value })}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-400"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-mono text-slate-400 mb-1">Meta Description</label>
+                    <input
+                      type="text"
+                      value={config.description}
+                      onChange={e => setConfig({ ...config, description: e.target.value })}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-400"
+                    />
+                  </div>
+                </div>
+
+                <div className="border-t border-slate-800 pt-4 space-y-3">
+                  <h4 className="text-xs font-mono text-cyan-400 uppercase tracking-wider">CDN Script Dependencies</h4>
+                  
+                  <label className="flex items-center space-x-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={config.includeTailwind}
+                      onChange={e => setConfig({ ...config, includeTailwind: e.target.checked })}
+                      className="rounded bg-slate-950 border-slate-700 text-cyan-500 focus:ring-0 w-4 h-4"
+                    />
+                    <span className="text-xs text-slate-200 font-medium">Include Tailwind CSS v4 CDN</span>
+                  </label>
+
+                  <label className="flex items-center space-x-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={config.includeLucide}
+                      onChange={e => setConfig({ ...config, includeLucide: e.target.checked })}
+                      className="rounded bg-slate-950 border-slate-700 text-cyan-500 focus:ring-0 w-4 h-4"
+                    />
+                    <span className="text-xs text-slate-200 font-medium">Include Lucide Icons Script</span>
+                  </label>
+
+                  <label className="flex items-center space-x-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={config.includeGoogleFonts}
+                      onChange={e => setConfig({ ...config, includeGoogleFonts: e.target.checked })}
+                      className="rounded bg-slate-950 border-slate-700 text-cyan-500 focus:ring-0 w-4 h-4"
+                    />
+                    <span className="text-xs text-slate-200 font-medium">Include Google Fonts (Inter)</span>
+                  </label>
+                </div>
+
+                <div className="border-t border-slate-800 pt-4 space-y-3">
+                  <label className="block text-xs font-mono text-slate-400 mb-1">Custom CSS Styles</label>
+                  <textarea
+                    value={config.customCss}
+                    onChange={e => setConfig({ ...config, customCss: e.target.value })}
+                    className="w-full h-28 bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-xs text-emerald-300 focus:outline-none focus:border-cyan-400 resize-none"
+                    placeholder="/* Custom CSS */"
+                  />
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'files' && (
+              <div className="space-y-4">
+                <div className="flex justify-between items-center mb-2">
+                  <h3 className="text-sm font-bold text-cyan-400">Local Projects & Thumbnails ({projects.length})</h3>
+                  <button onClick={createNewProject} className="px-3 py-1.5 bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 rounded-lg text-xs font-bold">
+                    + New Project
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {projects.map(p => (
+                    <div
+                      key={p.id}
+                      onClick={() => {
+                        setCurrentId(p.id);
+                        setActiveTab('editor');
+                      }}
+                      className={`rounded-2xl border cursor-pointer transition-all overflow-hidden flex flex-col ${p.id === currentId ? 'bg-cyan-500/10 border-cyan-500/60 shadow-lg shadow-cyan-950' : 'bg-slate-950 border-slate-800 hover:border-slate-700'}`}
+                    >
+                      {p.thumbnail ? (
+                        <img src={p.thumbnail} alt={p.name} className="w-full h-28 object-cover border-b border-slate-800" />
+                      ) : (
+                        <div className="w-full h-28 bg-slate-900 flex items-center justify-center border-b border-slate-800 text-slate-600">
+                          <ImageIcon className="w-8 h-8" />
+                        </div>
+                      )}
+                      <div className="p-3.5 flex justify-between items-center">
+                        <div>
+                          <h4 className="text-sm font-bold text-slate-200">{p.name}</h4>
+                          <p className="text-[10px] text-slate-500 font-mono mt-0.5">{new Date(p.updatedAt).toLocaleTimeString()}</p>
+                        </div>
+                        <div className="flex items-center space-x-2">
+                          {p.id === currentId && <span className="text-[10px] bg-cyan-500/20 text-cyan-400 px-2 py-0.5 rounded font-mono">Active</span>}
+                          <button onClick={(e) => deleteProject(p.id, e)} className="p-1.5 text-slate-500 hover:text-rose-400 transition-colors">
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Right Pane: Live Sandbox Preview */}
+        <div className="lg:col-span-6 xl:col-span-6 bg-slate-950 flex flex-col h-[calc(100vh-65px)]">
+          {/* Sandbox Header */}
+          <div className="bg-slate-900 px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
+            <div className="flex items-center space-x-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+              <span className="text-xs font-mono font-bold text-slate-300 uppercase tracking-wider">Live Standalone Sandbox</span>
+            </div>
+
+            <div className="flex items-center space-x-2">
+              <div className="flex items-center space-x-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
+                <button
+                  onClick={() => setViewMode('desktop')}
+                  className={`p-1.5 rounded ${viewMode === 'desktop' ? 'bg-cyan-500/20 text-cyan-400' : 'text-slate-400 hover:text-slate-200'}`}
+                  title="Desktop View"
+                >
+                  <Monitor className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => setViewMode('mobile')}
+                  className={`p-1.5 rounded ${viewMode === 'mobile' ? 'bg-cyan-500/20 text-cyan-400' : 'text-slate-400 hover:text-slate-200'}`}
+                  title="Mobile View"
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <button
+                onClick={() => {
+                  const iframe = document.getElementById('preview-iframe') as HTMLIFrameElement;
+                  if (iframe) iframe.srcdoc = generateStandaloneHtml();
+                }}
+                className="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg border border-slate-700 transition-colors"
+                title="Reload Sandbox"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Sandbox Body */}
+          <div className="flex-1 bg-slate-950 p-4 md:p-6 flex items-center justify-center overflow-auto">
+            <div className={`transition-all duration-300 bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col ${viewMode === 'mobile' ? 'w-[380px] h-[720px] border-8 border-slate-800 rounded-[40px]' : 'w-full h-full'}`}>
+              {viewMode === 'mobile' && (
+                <div className="bg-slate-900 h-6 flex justify-center items-center">
+                  <div className="w-24 h-3 bg-slate-800 rounded-full"></div>
+                </div>
+              )}
+              <iframe
+                id="preview-iframe"
+                srcDoc={generateStandaloneHtml()}
+                title="HTML Hacker Preview"
+                className="w-full flex-1 border-0 bg-white"
+                sandbox="allow-scripts allow-modals allow-forms allow-same-origin"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Gemini AI Generate Modal */}
+      {showAiModal && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-purple-500/40 rounded-2xl max-w-lg w-full p-6 shadow-2xl">
+            <div className="flex justify-between items-center mb-4">
+              <div className="flex items-center space-x-2">
+                <Bot className="w-5 h-5 text-purple-400" />
+                <h3 className="text-base font-bold text-slate-100">Generate React Code with Gemini AI</h3>
+              </div>
+              <button onClick={() => setShowAiModal(false)} className="text-slate-400 hover:text-slate-100 font-bold">
+                &#10005;
+              </button>
+            </div>
+            <p className="text-xs text-slate-400 mb-4">Describe what component you want to build, modify, or debug. Gemini will generate clean React code directly into your editor.</p>
+            <textarea
+              value={aiPrompt}
+              onChange={e => setAiPrompt(e.target.value)}
+              placeholder="e.g., Add a pricing table with 3 tiers and hover animations..."
+              className="w-full h-32 bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-slate-200 focus:outline-none focus:border-purple-400 mb-4 resize-none"
+            />
+            <div className="flex justify-end space-x-3">
+              <button
+                onClick={() => setShowAiModal(false)}
+                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleAiGenerate}
+                disabled={aiLoading}
+                className="px-5 py-2 bg-gradient-to-r from-purple-500 to-cyan-500 hover:opacity-95 text-slate-950 rounded-xl text-xs font-black shadow-lg shadow-purple-500/20 transition-all flex items-center space-x-2"
+              >
+                {aiLoading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Generating...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4" />
+                    <span>Generate Component</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Raw HTML Code Inspect Modal */}
+      {showRawModal && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-cyan-500/40 rounded-2xl max-w-3xl w-full max-h-[85vh] flex flex-col shadow-2xl">
+            <div className="p-4 border-b border-slate-800 flex justify-between items-center">
+              <div className="flex items-center space-x-2">
+                <FileCode className="w-5 h-5 text-cyan-400" />
+                <h3 className="text-base font-bold text-slate-100">Standalone HTML Source Code</h3>
+              </div>
+              <button
+                onClick={() => setShowRawModal(false)}
+                className="text-slate-400 hover:text-slate-100 text-sm font-bold p-1"
+              >
+                &#10005;
+              </button>
+            </div>
+            <div className="p-4 flex-1 overflow-y-auto">
+              <pre className="bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs text-cyan-300 overflow-x-auto whitespace-pre-wrap">
+                {generatedHtmlContent}
+              </pre>
+            </div>
+            <div className="p-4 border-t border-slate-800 flex justify-between items-center bg-slate-950/50">
+              <span className="text-xs text-slate-500 font-mono">100% Standalone // Zero Build Step Required</span>
+              <div className="flex space-x-3">
+                <button
+                  onClick={handleCopyCode}
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold border border-slate-700 transition-colors flex items-center space-x-2"
+                >
+                  {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                  <span>{copied ? 'Copied to Clipboard!' : 'Copy HTML'}</span>
+                </button>
+                <button
+                  onClick={handleDownload}
+                  className="px-4 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-xl text-xs font-black shadow-lg transition-all flex items-center space-x-2"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Download .html</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

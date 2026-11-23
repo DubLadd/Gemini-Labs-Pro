@@ -662,6 +662,158 @@ function render(engine, ctx) {
     tags: ['GitHub', 'IDE', 'Web', 'Pages', 'Editor', 'REST API'],
     author: 'Google Labs Butler',
   },
+  {
+    id: 'mixeros',
+    title: 'MixerOS: ALZA Neural Audio Intelligence',
+    shortTitle: 'MixerOS',
+    version: '3.0.0',
+    genre: 'Custom',
+    icon: 'Volume2',
+    color: 'from-purple-600 via-fuchsia-600 to-pink-600',
+    description: 'ALZA NEURAL OS v3.0 AI audio intelligence powered by Gemini 2.5 Flash featuring Spectral Ingestion, Neural Mapping (BPM/Key), Imagen 4.0 Art Synth, and Lyric Soul-Mapping in Midnight & Magenta Cyberpunk aesthetic.',
+    code: `// MixerOS Mini App Web Engine Runner
+function init(engine) {
+  engine.state = {
+    title: 'MixerOS ALZA Neural',
+    status: 'Ready for spectral ingestion & neural mapping.',
+  };
+}
+
+function update(engine, dt) {
+  engine.time = (engine.time || 0) + dt;
+}
+
+function render(engine, ctx) {
+  ctx.fillStyle = '#0a0514';
+  ctx.fillRect(0, 0, 700, 525);
+
+  const grad = ctx.createLinearGradient(0, 0, 700, 0);
+  grad.addColorStop(0, '#581c87');
+  grad.addColorStop(0.5, '#86198f');
+  grad.addColorStop(1, '#db2777');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 700, 75);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 22px system-ui, sans-serif';
+  ctx.fillText('🧬 MixerOS // ALZA Neural Audio Intelligence', 24, 46);
+
+  ctx.fillStyle = '#f472b6';
+  ctx.font = '12px monospace';
+  ctx.fillText('Gemini 2.5 Flash • Spectral Ingestion • Neural Mapping • Imagen 4.0 Art', 24, 112);
+
+  const modules = [
+    { title: '🔊 Spectral Ingestion', desc: 'Multi-stem audio buffer decoding & real-time Fast Fourier spectrum analysis', color: '#e879f9', y: 145 },
+    { title: '🧠 Neural Mapping (BPM/Key)', desc: 'AI rhythm detection, harmonic key estimation, chord progression inference', color: '#c084fc', y: 225 },
+    { title: '🎨 Imagen 4.0 Art Synth', desc: 'Generate cyberpunk album art & visualizer backdrops from audio telemetry', color: '#f43f5e', y: 305 },
+    { title: '📝 Lyric Soul-Mapping', desc: 'Semantic lyric sentiment analysis, rhyming flow guides & auto-transcription', color: '#38bdf8', y: 385 },
+  ];
+
+  for (const m of modules) {
+    ctx.fillStyle = 'rgba(147, 51, 234, 0.1)';
+    ctx.strokeStyle = 'rgba(232, 121, 249, 0.25)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(24, m.y, 652, 66, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = m.color;
+    ctx.font = 'bold 15px system-ui, sans-serif';
+    ctx.fillText('● ' + m.title, 40, m.y + 27);
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillText(m.desc, 40, m.y + 50);
+  }
+
+  ctx.fillStyle = '#e879f9';
+  ctx.font = 'bold 12px monospace';
+  ctx.fillText('CLICK [LAUNCH FULL MIXEROS] ABOVE TO ENTER THE 3.0 AUDIO WORKSPACE', 24, 495);
+}`,
+    upgradesApplied: ['Spectral Ingestion Engine', 'Neural BPM & Key Analyzer', 'Imagen 4.0 Cover Art Generator', 'Lyric Soul-Mapping AI'],
+    createdAt: '2026-03-09T12:00:00Z',
+    updatedAt: '2026-03-09T22:00:00Z',
+    isPinnedToDesktop: true,
+    tags: ['Audio', 'AI', 'Gemini', 'Music', 'Cyberpunk', 'MixerOS'],
+    author: 'ALZA Neural Labs',
+  },
+  {
+    id: 'meme_gen',
+    title: 'MemeGen OS: AI Meme & Shitpost Studio',
+    shortTitle: 'MemeGen',
+    version: '2.0.0',
+    genre: 'Custom',
+    icon: 'Sparkles',
+    color: 'from-amber-400 via-orange-500 to-pink-600',
+    description: 'Advanced AI meme generator with classic templates, custom top/bottom text styling, AI caption generation, and sticker overlays.',
+    code: `// MemeGen OS Web Engine Runner
+function init(engine) {
+  engine.state = {
+    title: 'MemeGen Studio',
+    status: 'Ready to generate top-tier memes.',
+  };
+}
+
+function update(engine, dt) {
+  engine.time = (engine.time || 0) + dt;
+}
+
+function render(engine, ctx) {
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, 700, 525);
+
+  const grad = ctx.createLinearGradient(0, 0, 700, 0);
+  grad.addColorStop(0, '#f59e0b');
+  grad.addColorStop(0.5, '#ea580c');
+  grad.addColorStop(1, '#db2777');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 700, 75);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 24px system-ui, sans-serif';
+  ctx.fillText('✨ MemeGen OS // AI Meme & Shitpost Studio', 24, 46);
+
+  ctx.fillStyle = '#fed7aa';
+  ctx.font = '12px monospace';
+  ctx.fillText('Templates • AI Captions • Sticker Overlays • Instant Export', 24, 112);
+
+  const features = [
+    { title: '🔥 Classic & Cyber Templates', desc: 'Drake, Distracted Boyfriend, Expanding Brain, Cyberpunk Doge', color: '#fbbf24', y: 145 },
+    { title: '🧠 AI Caption Generator', desc: 'Instant AI-powered punchlines and shitpost generators', color: '#f87171', y: 225 },
+    { title: '🎨 Custom Typography & Styles', desc: 'Impact font, colored outlines, rotation, and drag positions', color: '#f472b6', y: 305 },
+    { title: '📥 Instant Export & Share', desc: 'Download PNG, copy to clipboard, or save to LabsOS Gallery', color: '#38bdf8', y: 385 },
+  ];
+
+  for (const f of features) {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.1);';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(24, f.y, 652, 66, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = f.color;
+    ctx.font = 'bold 15px system-ui, sans-serif';
+    ctx.fillText('● ' + f.title, 40, f.y + 27);
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillText(f.desc, 40, f.y + 50);
+  }
+
+  ctx.fillStyle = '#fbbf24';
+  ctx.font = 'bold 12px monospace';
+  ctx.fillText('CLICK [LAUNCH FULL MEME STUDIO] ABOVE TO CREATE YOUR MEMES', 24, 495);
+}`,
+    upgradesApplied: ['Template Library', 'AI Caption Engine', 'Typography Styler', 'PNG Export'],
+    createdAt: '2026-03-09T14:00:00Z',
+    updatedAt: '2026-03-09T23:00:00Z',
+    isPinnedToDesktop: true,
+    tags: ['Meme', 'AI', 'Fun', 'Studio', 'Shitpost'],
+    author: 'LabsOS Meme Syndicate',
+  },
 ];
 
 /**

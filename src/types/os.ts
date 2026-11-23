@@ -13,7 +13,9 @@ export type AppId =
   | 'arcade'
   | 'ascii'
   | 'miniapps'
-  | 'github_butler';
+  | 'github_butler'
+  | 'mixeros'
+  | 'meme_gen';
 
 export interface AppConfig {
   id: AppId;

@@ -35,6 +35,8 @@ import { ArcadeApp } from './components/apps/ArcadeApp';
 import { AsciiApp } from './components/apps/AsciiApp';
 import { MiniAppsApp } from './components/apps/MiniAppsApp';
 import { GithubButlerApp } from './components/apps/GithubButlerApp';
+import { MixerOSApp } from './components/apps/MixerOSApp';
+import { MemeGenApp } from './components/apps/MemeGenApp';
 import { PerformanceWidget } from './components/PerformanceWidget';
 import {
   MiniAppDefinition,
@@ -647,6 +649,8 @@ export default function App() {
                   />
                 )}
                 {win.id === 'github_butler' && <GithubButlerApp onShowToast={showToast} />}
+                {win.id === 'mixeros' && <MixerOSApp onShowToast={showToast} />}
+                {win.id === 'meme_gen' && <MemeGenApp onShowToast={showToast} />}
               </WindowFrame>
             );
           })}

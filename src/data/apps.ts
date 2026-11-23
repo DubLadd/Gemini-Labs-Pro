@@ -136,6 +136,24 @@ export const APPS: Record<string, AppConfig> = {
     defaultWidth: 1100,
     defaultHeight: 720,
   },
+  mixeros: {
+    id: 'mixeros',
+    title: 'MixerOS // ALZA Neural Audio Intelligence',
+    shortTitle: 'MixerOS',
+    icon: 'Volume2',
+    color: 'from-purple-600 via-fuchsia-600 to-pink-600',
+    defaultWidth: 1100,
+    defaultHeight: 720,
+  },
+  meme_gen: {
+    id: 'meme_gen',
+    title: 'MemeGen OS // AI Meme & Shitpost Studio',
+    shortTitle: 'MemeGen',
+    icon: 'Sparkles',
+    color: 'from-amber-400 via-orange-500 to-pink-600',
+    defaultWidth: 1060,
+    defaultHeight: 700,
+  },
 };
 
 export const WALLPAPERS: WallpaperPreset[] = [
