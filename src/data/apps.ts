@@ -172,6 +172,15 @@ export const APPS: Record<string, AppConfig> = {
     defaultWidth: 1120,
     defaultHeight: 740,
   },
+  workspace: {
+    id: 'workspace',
+    title: 'Google Workspace // Drive & Docs Hub',
+    shortTitle: 'Workspace',
+    icon: 'FolderKanban',
+    color: 'from-blue-600 via-indigo-600 to-cyan-600',
+    defaultWidth: 1100,
+    defaultHeight: 720,
+  },
 };
 
 export const WALLPAPERS: WallpaperPreset[] = [

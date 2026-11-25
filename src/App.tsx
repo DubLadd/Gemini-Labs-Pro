@@ -39,6 +39,7 @@ import { MixerOSApp } from './components/apps/MixerOSApp';
 import { MemeGenApp } from './components/apps/MemeGenApp';
 import { NeuralMeshApp } from './components/apps/NeuralMeshApp';
 import { MasterOrchestratorApp } from './components/apps/MasterOrchestratorApp';
+import { GoogleWorkspaceApp } from './components/apps/GoogleWorkspaceApp';
 import { PerformanceWidget } from './components/PerformanceWidget';
 import {
   MiniAppDefinition,
@@ -78,6 +79,8 @@ export default function App() {
   const [wifiActive, setWifiActive] = useState<boolean>(true);
   const [bluetoothActive, setBluetoothActive] = useState<boolean>(true);
   const [showPerfWidget, setShowPerfWidget] = useState<boolean>(true);
+  const [currentTime, setCurrentTime] = useState<string>('');
+  const [currentDate, setCurrentDate] = useState<string>('');
 
   // Menus & Modals State
   const [startMenuOpen, setStartMenuOpen] = useState<boolean>(false);
@@ -100,19 +103,65 @@ export default function App() {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [installedMiniApps, setInstalledMiniApps] = useState<MiniAppDefinition[]>(() => getInstalledMiniApps());
 
-  useEffect(() => {
-    const syncApps = () => setInstalledMiniApps(getInstalledMiniApps());
-    window.addEventListener('labs_miniapps_updated', syncApps);
-    return () => window.removeEventListener('labs_miniapps_updated', syncApps);
-  }, []);
-
-  // Clock
-  const [currentTime, setCurrentTime] = useState<string>('');
-  const [currentDate, setCurrentDate] = useState<string>('');
-
   const showToast = useCallback((title: string, message: string, type: 'info' | 'success' | 'warn' = 'info') => {
     setToast({ id: Date.now().toString(), title, message, type });
   }, []);
+
+  const launchApp = useCallback((appId: AppId) => {
+    soundEngine.playSfx('open');
+    const appConfig = APPS[appId];
+    if (!appConfig) return;
+
+    setWindows((prev) => {
+      const existing = prev.find((w) => w.id === appId);
+      if (existing) {
+        return prev.map((w) => (w.id === appId ? { ...w, isMinimized: false } : w));
+      }
+
+      const screenW = typeof window !== 'undefined' ? window.innerWidth : 1200;
+      const screenH = typeof window !== 'undefined' ? window.innerHeight : 800;
+
+      const maxW = Math.min(appConfig.defaultWidth, screenW - 40);
+      const maxH = Math.min(appConfig.defaultHeight, screenH - 80);
+
+      const offset = (prev.length * 30) % 150;
+      const posX = Math.max(20, Math.floor((screenW - maxW) / 2) + offset);
+      const posY = Math.max(20, Math.floor((screenH - maxH - 48) / 2) + offset);
+
+      const newWin: WindowState = {
+        id: appId,
+        title: appConfig.title,
+        icon: appConfig.icon,
+        isMinimized: false,
+        isMaximized: false,
+        zIndex: 100 + prev.length + 1,
+        position: { x: posX, y: posY },
+        size: { width: maxW, height: maxH },
+        snappedZone: null,
+      };
+
+      return [...prev, newWin];
+    });
+
+    setTopZIndex((z) => z + 1);
+    setActiveWindowId(appId);
+  }, []);
+
+  useEffect(() => {
+    const syncApps = () => setInstalledMiniApps(getInstalledMiniApps());
+    window.addEventListener('labs_miniapps_updated', syncApps);
+
+    // Launch MasterOrchestratorApp and trigger global metabolic load balancing protocol on startup
+    const timer = setTimeout(() => {
+      launchApp('orchestrator');
+      showToast('NeuralMesh Swarm', 'Global metabolic load balancing protocol executed across all subsystem nodes.', 'success');
+    }, 700);
+
+    return () => {
+      window.removeEventListener('labs_miniapps_updated', syncApps);
+      clearTimeout(timer);
+    };
+  }, [launchApp, showToast]);
 
   // Update clock every second
   useEffect(() => {
@@ -164,46 +213,7 @@ export default function App() {
     setActiveWindowId(appId);
   }, []);
 
-  const launchApp = useCallback((appId: AppId) => {
-    soundEngine.playSfx('open');
-    const appConfig = APPS[appId];
-    if (!appConfig) return;
 
-    setWindows((prev) => {
-      const existing = prev.find((w) => w.id === appId);
-      if (existing) {
-        // If already exists, unminimize & focus
-        return prev.map((w) => (w.id === appId ? { ...w, isMinimized: false } : w));
-      }
-
-      const screenW = typeof window !== 'undefined' ? window.innerWidth : 1200;
-      const screenH = typeof window !== 'undefined' ? window.innerHeight : 800;
-
-      const maxW = Math.min(appConfig.defaultWidth, screenW - 40);
-      const maxH = Math.min(appConfig.defaultHeight, screenH - 80);
-
-      const offset = (prev.length * 30) % 150;
-      const posX = Math.max(20, Math.floor((screenW - maxW) / 2) + offset);
-      const posY = Math.max(20, Math.floor((screenH - maxH - 48) / 2) + offset);
-
-      const newWin: WindowState = {
-        id: appId,
-        title: appConfig.title,
-        icon: appConfig.icon,
-        isMinimized: false,
-        isMaximized: false,
-        zIndex: 100 + prev.length + 1,
-        position: { x: posX, y: posY },
-        size: { width: maxW, height: maxH },
-        snappedZone: null,
-      };
-
-      return [...prev, newWin];
-    });
-
-    setTopZIndex((z) => z + 1);
-    setActiveWindowId(appId);
-  }, []);
 
   const closeWindow = useCallback((appId: AppId) => {
     soundEngine.playSfx('click');
@@ -634,6 +644,10 @@ export default function App() {
                     onVolumeChange={setVolume}
                     wallpaperOpacity={wallpaperOpacity}
                     onOpacityChange={setWallpaperOpacity}
+                    onCustomBackgroundChange={(style, name) => {
+                      setCurrentWallpaper({ id: 'custom-' + Date.now(), name, style });
+                      showToast('Theme Manager', `Custom background set to: ${name}`);
+                    }}
                   />
                 )}
                 {win.id === 'files' && <FilesApp onShowToast={showToast} />}
@@ -655,6 +669,7 @@ export default function App() {
                 {win.id === 'meme_gen' && <MemeGenApp onShowToast={showToast} />}
                 {win.id === 'neural_mesh' && <NeuralMeshApp onShowToast={showToast} />}
                 {win.id === 'orchestrator' && <MasterOrchestratorApp onShowToast={showToast} />}
+                {win.id === 'workspace' && <GoogleWorkspaceApp onShowToast={showToast} />}
               </WindowFrame>
             );
           })}

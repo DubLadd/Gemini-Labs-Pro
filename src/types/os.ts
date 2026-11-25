@@ -17,7 +17,8 @@ export type AppId =
   | 'mixeros'
   | 'meme_gen'
   | 'neural_mesh'
-  | 'orchestrator';
+  | 'orchestrator'
+  | 'workspace';
 
 export interface AppConfig {
   id: AppId;

@@ -42,6 +42,26 @@ export const NeuralMeshApp: React.FC<NeuralMeshAppProps> = ({
 }) => {
   const [nodes, setNodes] = useState<SubsystemNode[]>([
     {
+      id: 'orchestrator',
+      name: 'ARCHITECT-X // Master AI [HIGH PRIORITY]',
+      category: 'Core',
+      status: 'OPTIMAL',
+      cpuLoad: 16,
+      memoryUsage: 62,
+      reflectionSync: true,
+      activePipes: ['Global Metabolic Bus', 'Subsystem Telemetry'],
+    },
+    {
+      id: 'mixeros',
+      name: 'MixerOS Audio Intelligence [HIGH PRIORITY]',
+      category: 'Audio',
+      status: 'OPTIMAL',
+      cpuLoad: 38,
+      memoryUsage: 74,
+      reflectionSync: true,
+      activePipes: ['GitHub Butler (Stems)', 'Neural Audio Engine'],
+    },
+    {
       id: 'github_butler',
       name: 'GitHub Butler IDE',
       category: 'Code',
@@ -50,16 +70,6 @@ export const NeuralMeshApp: React.FC<NeuralMeshAppProps> = ({
       memoryUsage: 52,
       reflectionSync: true,
       activePipes: ['MixerOS (Audio Sync)', 'MemeGen (Meme PRs)'],
-    },
-    {
-      id: 'mixeros',
-      name: 'MixerOS Audio Intelligence',
-      category: 'Audio',
-      status: 'OPTIMAL',
-      cpuLoad: 28,
-      memoryUsage: 64,
-      reflectionSync: true,
-      activePipes: ['GitHub Butler (Stems)', 'Terminal (FFT Logs)'],
     },
     {
       id: 'meme_gen',

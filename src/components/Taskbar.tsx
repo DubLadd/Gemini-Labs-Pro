@@ -1,29 +1,14 @@
 import React from 'react';
 import { AppId, WindowState } from '../types/os';
-import { APPS } from '../data/apps';
 import { soundEngine } from '../utils/audio';
+import { Dock } from './Dock';
 import {
   Sparkles,
-  Search,
   Wifi,
   Volume2,
   Battery,
   Maximize2,
   Minimize2,
-  GitPullRequest,
-  Users,
-  BookOpen,
-  Disc,
-  PenTool,
-  Terminal,
-  Settings,
-  FolderKanban,
-  Atom,
-  Zap,
-  Gamepad2,
-  Layers,
-  Github,
-  HelpCircle,
 } from 'lucide-react';
 
 interface TaskbarProps {
@@ -59,42 +44,6 @@ export const Taskbar: React.FC<TaskbarProps> = ({
   isFullscreen,
   onToggleFullscreen,
 }) => {
-  const getIcon = (iconName: string) => {
-    const props = { className: 'w-3.5 h-3.5 text-white' };
-    switch (iconName) {
-      case 'GitPullRequest':
-        return <GitPullRequest {...props} />;
-      case 'Users':
-        return <Users {...props} />;
-      case 'Sparkles':
-        return <Sparkles {...props} />;
-      case 'BookOpen':
-        return <BookOpen {...props} />;
-      case 'Disc':
-        return <Disc {...props} />;
-      case 'PenTool':
-        return <PenTool {...props} />;
-      case 'Terminal':
-        return <Terminal {...props} />;
-      case 'Settings':
-        return <Settings {...props} />;
-      case 'FolderKanban':
-        return <FolderKanban {...props} />;
-      case 'Atom':
-        return <Atom {...props} />;
-      case 'Zap':
-        return <Zap {...props} />;
-      case 'Gamepad2':
-        return <Gamepad2 {...props} />;
-      case 'Layers':
-        return <Layers {...props} />;
-      case 'Github':
-        return <Github {...props} />;
-      default:
-        return <HelpCircle {...props} />;
-    }
-  };
-
   return (
     <footer className="relative z-50 h-12 w-full mica-acrylic bg-slate-900/80 border-t border-slate-700/50 flex items-center justify-between px-3 taskbar-glow select-none">
       {/* Left Labs Widget Button */}
@@ -109,73 +58,15 @@ export const Taskbar: React.FC<TaskbarProps> = ({
         </button>
       </div>
 
-      {/* Centered Taskbar Dock */}
-      <div className="flex items-center space-x-1.5 absolute left-1/2 -translate-x-1/2">
-        {/* Start Button */}
-        <button
-          onClick={() => {
-            soundEngine.playSfx('click');
-            onToggleStartMenu();
-          }}
-          className={`p-2 rounded-lg transition-all flex items-center justify-center group relative ${
-            startMenuOpen ? 'bg-white/15 shadow-inner' : 'hover:bg-white/10 active:scale-95'
-          }`}
-          title="Start"
-        >
-          <div className="w-5 h-5 grid grid-cols-2 gap-0.5 group-hover:scale-105 transition-transform">
-            <div className="bg-cyan-400 rounded-sm"></div>
-            <div className="bg-blue-500 rounded-sm"></div>
-            <div className="bg-indigo-400 rounded-sm"></div>
-            <div className="bg-emerald-400 rounded-sm"></div>
-          </div>
-        </button>
-
-        {/* Taskbar Search Pill */}
-        <button
-          onClick={onOpenSearch}
-          className="flex items-center space-x-2 px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/5 text-xs text-slate-400 transition-all"
-        >
-          <Search className="w-3.5 h-3.5 text-slate-400" />
-          <span className="hidden md:inline">Search experiments...</span>
-        </button>
-
-        {/* Running Apps Dock */}
-        <div className="flex items-center space-x-1.5 pl-1">
-          {activeWindows.map((win) => {
-            const app = APPS[win.id];
-            if (!app) return null;
-            const isCurrentActive = activeWindowId === win.id && !win.isMinimized;
-
-            return (
-              <button
-                key={win.id}
-                onClick={() => onLaunchOrFocusApp(win.id)}
-                className={`relative p-2 rounded-lg transition-all flex items-center justify-center ${
-                  isCurrentActive ? 'bg-white/20' : 'hover:bg-white/10'
-                }`}
-                title={app.title}
-              >
-                <div
-                  className={`w-5 h-5 rounded-md bg-gradient-to-tr ${app.color} flex items-center justify-center shadow`}
-                >
-                  {getIcon(app.icon)}
-                </div>
-
-                {/* Active pip indicator */}
-                <div
-                  className={`absolute bottom-0.5 left-1/2 -translate-x-1/2 rounded-full transition-all ${
-                    isCurrentActive
-                      ? 'w-4 h-1 bg-cyan-400'
-                      : win.isMinimized
-                      ? 'w-1.5 h-1 bg-slate-500'
-                      : 'w-2 h-1 bg-slate-300'
-                  }`}
-                />
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      {/* Centered Taskbar Dock Component */}
+      <Dock
+        activeWindows={activeWindows}
+        activeWindowId={activeWindowId}
+        startMenuOpen={startMenuOpen}
+        onToggleStartMenu={onToggleStartMenu}
+        onLaunchOrFocusApp={onLaunchOrFocusApp}
+        onOpenSearch={onOpenSearch}
+      />
 
       {/* Right System Tray */}
       <div className="flex items-center space-x-1 text-slate-300">
