@@ -14,11 +14,16 @@ import {
   ShieldAlert,
   HardDrive,
   FileEdit,
+  PieChart as PieIcon,
+  Bot,
+  Save,
+  Folder,
 } from 'lucide-react';
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, User } from 'firebase/auth';
 import firebaseConfig from '../../../firebase-applet-config.json';
 import { soundEngine } from '../../utils/audio';
+import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -84,20 +89,26 @@ interface DriveFile {
   id: string;
   name: string;
   mimeType: string;
+  size?: string;
   webViewLink?: string;
 }
+
+const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4'];
 
 export const GoogleWorkspaceApp: React.FC<GoogleWorkspaceAppProps> = ({ onShowToast }) => {
   const [needsAuth, setNeedsAuth] = useState<boolean>(true);
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState<boolean>(false);
+  const [activeTab, setActiveTab] = useState<'editor' | 'agent'>('editor');
 
   const [files, setFiles] = useState<DriveFile[]>([]);
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [docContent, setDocContent] = useState<string>('');
+  const [docTitle, setDocTitle] = useState<string>('');
   const [isLoadingFiles, setIsLoadingFiles] = useState<boolean>(false);
   const [isLoadingDoc, setIsLoadingDoc] = useState<boolean>(false);
+  const [isSavingDoc, setIsSavingDoc] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [newDocTitle, setNewDocTitle] = useState<string>('');
   const [isCreating, setIsCreating] = useState<boolean>(false);
@@ -154,7 +165,7 @@ export const GoogleWorkspaceApp: React.FC<GoogleWorkspaceAppProps> = ({ onShowTo
   const fetchDriveFiles = async (accessToken: string) => {
     setIsLoadingFiles(true);
     try {
-      const res = await fetch('https://www.googleapis.com/drive/v3/files?pageSize=30&fields=files(id,name,mimeType,webViewLink)', {
+      const res = await fetch('https://www.googleapis.com/drive/v3/files?pageSize=50&fields=files(id,name,mimeType,size,webViewLink)', {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
       if (!res.ok) throw new Error('Failed to fetch Google Drive files');
@@ -168,8 +179,9 @@ export const GoogleWorkspaceApp: React.FC<GoogleWorkspaceAppProps> = ({ onShowTo
     }
   };
 
-  const fetchDocDetails = async (fileId: string, mimeType: string) => {
+  const fetchDocDetails = async (fileId: string, mimeType: string, name: string) => {
     if (!token) return;
+    setDocTitle(name);
     if (mimeType !== 'application/vnd.google-apps.document') {
       onShowToast?.('Google Drive', 'Selected file is not a Google Doc. Opening web view link.', 'info');
       const target = files.find((f) => f.id === fileId);
@@ -199,7 +211,7 @@ export const GoogleWorkspaceApp: React.FC<GoogleWorkspaceAppProps> = ({ onShowTo
           }
         }
       }
-      setDocContent(text || '[Empty Document]');
+      setDocContent(text || '');
       soundEngine.playSfx('click');
     } catch (err: any) {
       console.error('Error loading doc:', err);
@@ -207,6 +219,62 @@ export const GoogleWorkspaceApp: React.FC<GoogleWorkspaceAppProps> = ({ onShowTo
       setDocContent('Error loading document content.');
     } finally {
       setIsLoadingDoc(false);
+    }
+  };
+
+  const handleSaveDoc = async () => {
+    if (!token || !selectedDocId) return;
+
+    // MANDATORY USER CONFIRMATION FOR MUTATING OPERATIONS
+    const confirmed = window.confirm(`Sync and save changes back to Google Doc "${docTitle}"?`);
+    if (!confirmed) return;
+
+    setIsSavingDoc(true);
+    try {
+      // First get doc to find end index
+      const getRes = await fetch(`https://docs.googleapis.com/v1/documents/${selectedDocId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const docData = await getRes.json();
+      const bodyContent = docData.body?.content || [];
+      const lastElement = bodyContent[bodyContent.length - 1];
+      const endIndex = lastElement?.endIndex ? lastElement.endIndex - 1 : 1;
+
+      const requests = [];
+      if (endIndex > 1) {
+        requests.push({
+          deleteContent: {
+            range: {
+              startIndex: 1,
+              endIndex: endIndex,
+            },
+          },
+        });
+      }
+      requests.push({
+        insertText: {
+          text: docContent,
+          location: { index: 1 },
+        },
+      });
+
+      const patchRes = await fetch(`https://docs.googleapis.com/v1/documents/${selectedDocId}:batchUpdate`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ requests }),
+      });
+
+      if (!patchRes.ok) throw new Error('Failed to update Google Doc via batchUpdate');
+      soundEngine.playSfx('success');
+      onShowToast?.('Google Docs', `Successfully synced edits to "${docTitle}"`, 'success');
+    } catch (err: any) {
+      console.error('Error saving doc:', err);
+      onShowToast?.('Save Error', err.message, 'warn');
+    } finally {
+      setIsSavingDoc(false);
     }
   };
 
@@ -281,7 +349,7 @@ export const GoogleWorkspaceApp: React.FC<GoogleWorkspaceAppProps> = ({ onShowTo
           <div className="space-y-2">
             <h2 className="text-xl font-bold text-white">Google Workspace Integration</h2>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Connect your Google account with permission to securely browse, read Google Docs, and manage files in Google Drive.
+              Connect your Google account with permission to securely browse, read & edit Google Docs, and analyze Drive storage.
             </p>
           </div>
 
@@ -305,6 +373,27 @@ export const GoogleWorkspaceApp: React.FC<GoogleWorkspaceAppProps> = ({ onShowTo
 
   const filteredFiles = files.filter((f) => f.name.toLowerCase().includes(searchQuery.toLowerCase()));
 
+  // Compute drive storage distribution for Recharts Pie Chart
+  const typeCounts: Record<string, number> = {
+    'Google Docs': 0,
+    'Folders': 0,
+    'Spreadsheets': 0,
+    'Images & Media': 0,
+    'Other Files': 0,
+  };
+
+  files.forEach((f) => {
+    if (f.mimeType === 'application/vnd.google-apps.document') typeCounts['Google Docs']++;
+    else if (f.mimeType === 'application/vnd.google-apps.folder') typeCounts['Folders']++;
+    else if (f.mimeType?.includes('spreadsheet')) typeCounts['Spreadsheets']++;
+    else if (f.mimeType?.includes('image') || f.mimeType?.includes('video')) typeCounts['Images & Media']++;
+    else typeCounts['Other Files']++;
+  });
+
+  const chartData = Object.entries(typeCounts)
+    .filter(([_, count]) => count > 0)
+    .map(([name, value]) => ({ name, value }));
+
   return (
     <div className="flex-1 flex flex-col h-full bg-slate-950 text-slate-100 font-sans select-none overflow-hidden">
       {/* Header */}
@@ -326,6 +415,28 @@ export const GoogleWorkspaceApp: React.FC<GoogleWorkspaceAppProps> = ({ onShowTo
           </div>
         </div>
 
+        {/* View Switcher Tabs */}
+        <div className="flex items-center space-x-2 bg-black/40 p-1 rounded-xl border border-white/10">
+          <button
+            onClick={() => setActiveTab('editor')}
+            className={`px-3 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'editor' ? 'bg-blue-600 text-white shadow' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <FileEdit className="w-3.5 h-3.5" />
+            <span>Files & Docs Editor</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('agent')}
+            className={`px-3 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'agent' ? 'bg-cyan-600 text-white shadow' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Bot className="w-3.5 h-3.5" />
+            <span>Drive Agent Analytics</span>
+          </button>
+        </div>
+
         <div className="flex items-center space-x-3">
           <button
             onClick={() => token && fetchDriveFiles(token)}
@@ -344,131 +455,218 @@ export const GoogleWorkspaceApp: React.FC<GoogleWorkspaceAppProps> = ({ onShowTo
         </div>
       </header>
 
-      {/* Main Content Split View */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Left Sidebar: Drive Files */}
-        <aside className="w-80 bg-slate-900/70 border-r border-white/10 flex flex-col shrink-0 p-4 space-y-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-200 flex items-center gap-2">
-              <FolderKanban className="w-4 h-4 text-blue-400" />
-              <span>Google Drive Files</span>
-            </span>
-            <span className="text-[10px] text-slate-400 font-mono">{files.length} items</span>
-          </div>
+      {/* Main Content Area */}
+      {activeTab === 'editor' ? (
+        <div className="flex-1 flex overflow-hidden">
+          {/* Left Sidebar: Drive Files */}
+          <aside className="w-80 bg-slate-900/70 border-r border-white/10 flex flex-col shrink-0 p-4 space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-200 flex items-center gap-2">
+                <FolderKanban className="w-4 h-4 text-blue-400" />
+                <span>Google Drive Files</span>
+              </span>
+              <span className="text-[10px] text-slate-400 font-mono">{files.length} items</span>
+            </div>
 
-          {/* Search bar */}
-          <div className="relative">
-            <Search className="absolute left-3 top-2.5 w-3.5 h-3.5 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search files..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-black/50 border border-white/10 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:border-blue-400 focus:outline-none"
-            />
-          </div>
-
-          {/* Create new Google Doc form */}
-          <form onSubmit={handleCreateDoc} className="space-y-2 pt-2 border-t border-white/10">
-            <span className="text-[11px] font-semibold text-slate-300 flex items-center gap-1.5">
-              <Plus className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Create New Google Doc</span>
-            </span>
-            <div className="flex space-x-2">
+            {/* Search bar */}
+            <div className="relative">
+              <Search className="absolute left-3 top-2.5 w-3.5 h-3.5 text-slate-400" />
               <input
                 type="text"
-                placeholder="Document title..."
-                value={newDocTitle}
-                onChange={(e) => setNewDocTitle(e.target.value)}
-                className="flex-1 bg-black/50 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-emerald-400 focus:outline-none"
+                placeholder="Search files..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full bg-black/50 border border-white/10 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:border-blue-400 focus:outline-none"
               />
-              <button
-                type="submit"
-                disabled={isCreating || !newDocTitle.trim()}
-                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold transition-all cursor-pointer"
-              >
-                {isCreating ? '...' : 'Create'}
-              </button>
             </div>
-          </form>
 
-          {/* File List */}
-          <div className="flex-1 overflow-y-auto space-y-1.5 pt-2">
-            {isLoadingFiles ? (
-              <div className="text-center py-8 text-xs text-slate-400">Loading drive files...</div>
-            ) : filteredFiles.length === 0 ? (
-              <div className="text-center py-8 text-xs text-slate-500">No files found.</div>
-            ) : (
-              filteredFiles.map((file) => {
-                const isSelected = selectedDocId === file.id;
-                const isDoc = file.mimeType === 'application/vnd.google-apps.document';
-                return (
-                  <div
-                    key={file.id}
-                    onClick={() => fetchDocDetails(file.id, file.mimeType)}
-                    className={`p-3 rounded-xl border transition-all flex items-center justify-between cursor-pointer group ${
-                      isSelected
-                        ? 'bg-blue-600/20 border-blue-400 text-white shadow'
-                        : 'bg-black/30 border-white/5 hover:bg-white/5 text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    <div className="flex items-center space-x-2.5 truncate">
-                      {isDoc ? <FileText className="w-4 h-4 text-blue-400 shrink-0" /> : <HardDrive className="w-4 h-4 text-slate-400 shrink-0" />}
-                      <span className="text-xs truncate font-medium">{file.name}</span>
-                    </div>
-                    <div className="flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteFile(file.id, file.name);
-                        }}
-                        className="p-1 rounded hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
-                        title="Delete File"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </aside>
+            {/* Create new Google Doc form */}
+            <form onSubmit={handleCreateDoc} className="space-y-2 pt-2 border-t border-white/10">
+              <span className="text-[11px] font-semibold text-slate-300 flex items-center gap-1.5">
+                <Plus className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Create New Google Doc</span>
+              </span>
+              <div className="flex space-x-2">
+                <input
+                  type="text"
+                  placeholder="Document title..."
+                  value={newDocTitle}
+                  onChange={(e) => setNewDocTitle(e.target.value)}
+                  className="flex-1 bg-black/50 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-emerald-400 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={isCreating || !newDocTitle.trim()}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold transition-all cursor-pointer"
+                >
+                  {isCreating ? '...' : 'Create'}
+                </button>
+              </div>
+            </form>
 
-        {/* Right Pane: Google Doc Viewer & Editor */}
-        <main className="flex-1 flex flex-col bg-slate-950 p-6 overflow-hidden">
-          <div className="flex items-center justify-between pb-4 border-b border-white/10 mb-4">
+            {/* File List */}
+            <div className="flex-1 overflow-y-auto space-y-1.5 pt-2">
+              {isLoadingFiles ? (
+                <div className="text-center py-8 text-xs text-slate-400">Loading drive files...</div>
+              ) : filteredFiles.length === 0 ? (
+                <div className="text-center py-8 text-xs text-slate-500">No files found.</div>
+              ) : (
+                filteredFiles.map((file) => {
+                  const isSelected = selectedDocId === file.id;
+                  const isDoc = file.mimeType === 'application/vnd.google-apps.document';
+                  return (
+                    <div
+                      key={file.id}
+                      onClick={() => fetchDocDetails(file.id, file.mimeType, file.name)}
+                      className={`p-3 rounded-xl border transition-all flex items-center justify-between cursor-pointer group ${
+                        isSelected
+                          ? 'bg-blue-600/20 border-blue-400 text-white shadow'
+                          : 'bg-black/30 border-white/5 hover:bg-white/5 text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      <div className="flex items-center space-x-2.5 truncate">
+                        {isDoc ? <FileText className="w-4 h-4 text-blue-400 shrink-0" /> : <HardDrive className="w-4 h-4 text-slate-400 shrink-0" />}
+                        <span className="text-xs truncate font-medium">{file.name}</span>
+                      </div>
+                      <div className="flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteFile(file.id, file.name);
+                          }}
+                          className="p-1 rounded hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
+                          title="Delete File"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+
+          {/* Right Pane: Enhanced Google Docs Text Editor */}
+          <main className="flex-1 flex flex-col bg-slate-950 p-6 overflow-hidden space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-white/10">
+              <div>
+                <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                  <FileEdit className="w-4 h-4 text-blue-400" />
+                  <span>Google Docs Editor & Live API Sync</span>
+                </h2>
+                <p className="text-xs text-slate-400">
+                  {selectedDocId ? `Editing: ${docTitle}` : 'Select a Google Doc from the sidebar to edit.'}
+                </p>
+              </div>
+
+              {selectedDocId && (
+                <button
+                  onClick={handleSaveDoc}
+                  disabled={isSavingDoc}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-bold shadow-lg shadow-blue-600/30 flex items-center gap-2 transition-all cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{isSavingDoc ? 'Syncing...' : 'Save to Google Docs'}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex-1 bg-slate-900/60 border border-white/10 rounded-2xl p-4 flex flex-col overflow-hidden">
+              {isLoadingDoc ? (
+                <div className="flex-1 flex items-center justify-center text-slate-400 text-xs">Loading document content...</div>
+              ) : selectedDocId ? (
+                <textarea
+                  value={docContent}
+                  onChange={(e) => setDocContent(e.target.value)}
+                  placeholder="Start typing your document contents here..."
+                  className="flex-1 bg-black/40 border border-white/10 rounded-xl p-4 text-white font-mono text-xs leading-relaxed resize-none focus:border-blue-400 focus:outline-none"
+                />
+              ) : (
+                <div className="flex-1 flex flex-col items-center justify-center text-slate-500 space-y-2">
+                  <FileText className="w-12 h-12 stroke-1 text-slate-600 animate-pulse" />
+                  <span className="text-xs font-semibold">No Google Doc open for editing</span>
+                  <span className="text-[11px] text-slate-600">Choose a document from your Google Drive sidebar.</span>
+                </div>
+              )}
+            </div>
+          </main>
+        </div>
+      ) : (
+        /* Drive Agent & Storage Analytics View */
+        <div className="flex-1 flex flex-col p-6 overflow-y-auto space-y-6 bg-slate-950">
+          <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                <FileEdit className="w-4 h-4 text-blue-400" />
-                <span>Google Docs Reader & Editor</span>
+              <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                <Bot className="w-5 h-5 text-cyan-400" />
+                <span>Drive Agent & Storage Analytics</span>
               </h2>
-              <p className="text-xs text-slate-400">Select a Google Doc from the sidebar to inspect and read its content.</p>
+              <p className="text-xs text-slate-400">
+                Autonomous drive intelligence analyzing file structure, recent uploads, and storage space distribution.
+              </p>
             </div>
+            <span className="px-3 py-1 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-mono">
+              Agent Status: Active
+            </span>
           </div>
 
-          <div className="flex-1 bg-slate-900/60 border border-white/10 rounded-2xl p-6 font-mono text-xs overflow-y-auto flex flex-col">
-            {isLoadingDoc ? (
-              <div className="flex-1 flex items-center justify-center text-slate-400">Loading document content...</div>
-            ) : selectedDocId ? (
-              <div className="space-y-4">
-                <div className="text-[11px] text-blue-400 font-bold uppercase tracking-wider pb-2 border-b border-white/10">
-                  Document ID: {selectedDocId}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Storage Pie Chart */}
+            <div className="p-6 rounded-2xl bg-slate-900/70 border border-cyan-500/30 shadow-xl flex flex-col items-center justify-center min-h-[320px]">
+              <h3 className="text-xs font-bold text-slate-200 mb-2 uppercase tracking-wider self-start">
+                Drive Space Distribution by File Type
+              </h3>
+              {chartData.length === 0 ? (
+                <div className="text-xs text-slate-500 my-auto">No file data available.</div>
+              ) : (
+                <div className="w-full h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={chartData}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={60}
+                        outerRadius={90}
+                        paddingAngle={5}
+                        dataKey="value"
+                        label={({ name, percent }) => `${name} (${(((percent as number) || 0) * 100).toFixed(0)}%)`}
+                      >
+                        {chartData.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '8px', fontSize: '12px' }} />
+                    </PieChart>
+                  </ResponsiveContainer>
                 </div>
-                <div className="text-slate-200 whitespace-pre-wrap leading-relaxed">
-                  {docContent}
-                </div>
+              )}
+            </div>
+
+            {/* Folder & Recent Files Insights */}
+            <div className="p-6 rounded-2xl bg-slate-900/70 border-white/10 border space-y-4 shadow-xl flex flex-col">
+              <h3 className="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-2">
+                <Folder className="w-4 h-4 text-cyan-400" />
+                <span>Recent Files & Folder Telemetry ({files.length})</span>
+              </h3>
+
+              <div className="flex-1 overflow-y-auto space-y-2 pr-1 max-h-[260px]">
+                {files.slice(0, 10).map((f) => (
+                  <div key={f.id} className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex items-center justify-between text-xs">
+                    <div className="flex items-center space-x-2 truncate">
+                      <FileText className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                      <span className="truncate text-slate-200">{f.name}</span>
+                    </div>
+                    <span className="text-[10px] font-mono text-slate-400 uppercase bg-white/5 px-2 py-0.5 rounded">
+                      {f.mimeType?.split('.').pop() || 'file'}
+                    </span>
+                  </div>
+                ))}
               </div>
-            ) : (
-              <div className="flex-1 flex flex-col items-center justify-center text-slate-500 space-y-2">
-                <FileText className="w-10 h-10 stroke-1 text-slate-600 animate-pulse" />
-                <span>No Google Doc selected</span>
-                <span className="text-[11px] text-slate-600">Choose a document from your Google Drive list on the left.</span>
-              </div>
-            )}
+            </div>
           </div>
-        </main>
-      </div>
+        </div>
+      )}
     </div>
   );
 };
