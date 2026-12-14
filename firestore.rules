@@ -12,6 +12,10 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -24,11 +28,16 @@ service cloud.firestore {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function userProfileExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
     // --- Schema Validators ---
     function isValidUserProfile(data) {
       return data.keys().hasAll(['id', 'email', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['id', 'email', 'displayName', 'photoURL', 'wallpaperId', 'volume', 'soundEnabled', 'createdAt', 'updatedAt']) &&
-        data.id is string && data.id.size() <= 128 &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.id == request.auth.uid &&
         data.email is string && data.email.size() <= 256 &&
         (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120)) &&
         (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1024)) &&
@@ -42,13 +51,14 @@ service cloud.firestore {
     function isValidCloudFile(data) {
       return data.keys().hasAll(['id', 'name', 'extension', 'content', 'ownerId', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['id', 'name', 'extension', 'size', 'content', 'folderId', 'ownerId', 'createdAt', 'updatedAt']) &&
-        data.id is string && data.id.size() <= 128 &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
         data.name is string && data.name.size() > 0 && data.name.size() <= 256 &&
         data.extension is string && data.extension.size() <= 32 &&
         (!('size' in data) || (data.size is string && data.size.size() <= 64)) &&
         data.content is string && data.content.size() <= 524288 &&
         (!('folderId' in data) || (data.folderId is string && data.folderId.size() <= 128)) &&
-        data.ownerId is string && data.ownerId.size() <= 128 &&
+        data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128 &&
+        data.ownerId == request.auth.uid &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -56,13 +66,28 @@ service cloud.firestore {
     function isValidMiniAppSnapshot(data) {
       return data.keys().hasAll(['id', 'miniAppId', 'version', 'changelog', 'authorId', 'createdAt']) &&
         data.keys().hasOnly(['id', 'miniAppId', 'title', 'version', 'changelog', 'authorId', 'createdAt']) &&
-        data.id is string && data.id.size() <= 128 &&
-        data.miniAppId is string && data.miniAppId.size() <= 64 &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.miniAppId is string && data.miniAppId.size() > 0 && data.miniAppId.size() <= 64 &&
         (!('title' in data) || (data.title is string && data.title.size() <= 128)) &&
-        data.version is string && data.version.size() <= 32 &&
+        data.version is string && data.version.size() > 0 && data.version.size() <= 32 &&
         data.changelog is string && data.changelog.size() <= 2048 &&
-        data.authorId is string && data.authorId.size() <= 128 &&
+        data.authorId is string && data.authorId.size() > 0 && data.authorId.size() <= 128 &&
+        data.authorId == request.auth.uid &&
         data.createdAt is timestamp;
+    }
+
+    function isValidKeepNote(data) {
+      return data.keys().hasAll(['id', 'title', 'content', 'ownerId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'title', 'content', 'color', 'pinned', 'ownerId', 'createdAt', 'updatedAt']) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.title is string && data.title.size() <= 256 &&
+        data.content is string && data.content.size() <= 32768 &&
+        (!('color' in data) || (data.color is string && data.color.size() <= 32)) &&
+        (!('pinned' in data) || (data.pinned is bool)) &&
+        data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128 &&
+        data.ownerId == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
     }
 
     // --- User Profile Collection ---
@@ -70,7 +95,7 @@ service cloud.firestore {
       allow get: if isSignedIn() && request.auth.uid == userId && isValidId(userId);
       allow list: if false; // Blanket user listing forbidden
 
-      allow create: if isSignedIn() &&
+      allow create: if isVerifiedUser() &&
         request.auth.uid == userId &&
         isValidId(userId) &&
         isValidUserProfile(incoming()) &&
@@ -78,7 +103,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
 
-      allow update: if isSignedIn() &&
+      allow update: if isVerifiedUser() &&
         request.auth.uid == userId &&
         isValidId(userId) &&
         isValidUserProfile(incoming()) &&
@@ -88,22 +113,24 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'wallpaperId', 'volume', 'soundEnabled', 'updatedAt']);
 
-      allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(userId);
+      allow delete: if isVerifiedUser() && request.auth.uid == userId && isValidId(userId);
 
       // --- Cloud Files Subcollection ---
       match /files/{fileId} {
         allow get: if isSignedIn() && request.auth.uid == userId && isValidId(fileId);
-        allow list: if isSignedIn() && request.auth.uid == userId;
+        allow list: if isSignedIn() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
 
-        allow create: if isSignedIn() &&
+        allow create: if isVerifiedUser() &&
           request.auth.uid == userId &&
           isValidId(fileId) &&
           isValidCloudFile(incoming()) &&
+          incoming().id == fileId &&
           incoming().ownerId == request.auth.uid &&
           incoming().createdAt == request.time &&
-          incoming().updatedAt == request.time;
+          incoming().updatedAt == request.time &&
+          userProfileExists(userId);
 
-        allow update: if isSignedIn() &&
+        allow update: if isVerifiedUser() &&
           request.auth.uid == userId &&
           isValidId(fileId) &&
           isValidCloudFile(incoming()) &&
@@ -113,24 +140,54 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'extension', 'size', 'content', 'folderId', 'updatedAt']);
 
-        allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(fileId);
+        allow delete: if isVerifiedUser() && request.auth.uid == userId && isValidId(fileId);
       }
 
       // --- MiniApp Version History Snapshots Subcollection ---
       match /miniapp_snapshots/{snapshotId} {
         allow get: if isSignedIn() && request.auth.uid == userId && isValidId(snapshotId);
-        allow list: if isSignedIn() && request.auth.uid == userId;
+        allow list: if isSignedIn() && request.auth.uid == userId && existing().authorId == request.auth.uid;
 
-        allow create: if isSignedIn() &&
+        allow create: if isVerifiedUser() &&
           request.auth.uid == userId &&
           isValidId(snapshotId) &&
           isValidMiniAppSnapshot(incoming()) &&
+          incoming().id == snapshotId &&
           incoming().authorId == request.auth.uid &&
-          incoming().createdAt == request.time;
+          incoming().createdAt == request.time &&
+          userProfileExists(userId);
 
         allow update: if false; // Snapshots are immutable logs
 
-        allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(snapshotId);
+        allow delete: if isVerifiedUser() && request.auth.uid == userId && isValidId(snapshotId);
+      }
+
+      // --- Keep-Style Notes Subcollection ---
+      match /notes/{noteId} {
+        allow get: if isSignedIn() && request.auth.uid == userId && isValidId(noteId);
+        allow list: if isSignedIn() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser() &&
+          request.auth.uid == userId &&
+          isValidId(noteId) &&
+          isValidKeepNote(incoming()) &&
+          incoming().id == noteId &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          userProfileExists(userId);
+
+        allow update: if isVerifiedUser() &&
+          request.auth.uid == userId &&
+          isValidId(noteId) &&
+          isValidKeepNote(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().id == existing().id &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'color', 'pinned', 'updatedAt']);
+
+        allow delete: if isVerifiedUser() && request.auth.uid == userId && isValidId(noteId);
       }
     }
   }

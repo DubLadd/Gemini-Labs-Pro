@@ -2,10 +2,10 @@
 
 ## 1. Data Invariants
 1. **User Profile Invariant**: A user document at `/users/{userId}` can only be read or written by the authenticated owner whose UID strictly matches `{userId}` (`request.auth.uid == userId`). Users cannot modify someone else's profile.
-2. **Identity Integrity**: For all documents in subcollections `/users/{userId}/files/{fileId}` and `/users/{userId}/miniapp_snapshots/{snapshotId}`, writes must be authored by `{userId}`, and `{userId}` must match `request.auth.uid`.
+2. **Identity Integrity**: For all documents in subcollections `/users/{userId}/files/{fileId}`, `/users/{userId}/miniapp_snapshots/{snapshotId}`, and `/users/{userId}/notes/{noteId}`, writes must be authored by `{userId}`, `{userId}` must match `request.auth.uid` with a verified email, and parent `/users/{userId}` must exist.
 3. **Temporal Invariant**: Creation timestamps (`createdAt`) must equal `request.time`. Modification timestamps (`updatedAt`) on updates must equal `request.time`. Client-forged timestamps are rejected.
 4. **Immutability of IDs and Ownership**: `id`, `ownerId` (or `authorId`), and document IDs cannot be altered during updates.
-5. **String & Boundary Limits**: File names must not exceed 256 characters. File contents must not exceed 512KB. Version strings must not exceed 32 characters. Document IDs must be alphanumeric strings up to 128 characters.
+5. **String & Boundary Limits**: File names must not exceed 256 characters. File contents must not exceed 512KB. Note titles must not exceed 256 characters and note bodies 32KB. Version strings must not exceed 32 characters. Document IDs must be alphanumeric strings up to 128 characters.
 6. **No Blanket Access**: Global catch-all rule denies all unhandled routes (`match /{document=**} { allow read, write: if false; }`).
 
 ---

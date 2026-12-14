@@ -41,30 +41,12 @@ import { NeuralMeshApp } from './components/apps/NeuralMeshApp';
 import { MasterOrchestratorApp } from './components/apps/MasterOrchestratorApp';
 import { GoogleWorkspaceApp } from './components/apps/GoogleWorkspaceApp';
 import { PerformanceWidget } from './components/PerformanceWidget';
+import { DesktopIconGrid } from './components/DesktopIconGrid';
 import {
   MiniAppDefinition,
   getInstalledMiniApps,
   setActiveMiniAppId,
 } from './utils/miniAppStore';
-
-import {
-  GitPullRequest,
-  Users,
-  Sparkles,
-  BookOpen,
-  Disc,
-  PenTool,
-  Terminal,
-  Settings,
-  FolderKanban,
-  Atom,
-  Zap,
-  Gamepad2,
-  Layers,
-  Shield,
-  Github,
-  HelpCircle,
-} from 'lucide-react';
 
 export default function App() {
   const [windows, setWindows] = useState<WindowState[]>([]);
@@ -489,44 +471,6 @@ export default function App() {
     showToast('System Reset', 'All windows closed and session state cleared.', 'success');
   };
 
-  const getDesktopIcon = (iconName: string) => {
-    const props = { className: 'w-6 h-6 text-white drop-shadow' };
-    switch (iconName) {
-      case 'GitPullRequest':
-        return <GitPullRequest {...props} />;
-      case 'Users':
-        return <Users {...props} />;
-      case 'Sparkles':
-        return <Sparkles {...props} />;
-      case 'BookOpen':
-        return <BookOpen {...props} />;
-      case 'Disc':
-        return <Disc {...props} />;
-      case 'PenTool':
-        return <PenTool {...props} />;
-      case 'Terminal':
-        return <Terminal {...props} />;
-      case 'Settings':
-        return <Settings {...props} />;
-      case 'FolderKanban':
-        return <FolderKanban {...props} />;
-      case 'Atom':
-        return <Atom {...props} />;
-      case 'Zap':
-        return <Zap {...props} />;
-      case 'Gamepad2':
-        return <Gamepad2 {...props} />;
-      case 'Layers':
-        return <Layers {...props} />;
-      case 'Shield':
-        return <Shield {...props} />;
-      case 'Github':
-        return <Github {...props} />;
-      default:
-        return <HelpCircle {...props} />;
-    }
-  };
-
   return (
     <div
       onContextMenu={handleDesktopContextMenu}
@@ -547,58 +491,17 @@ export default function App() {
 
       {/* Main Desktop Workspace */}
       <main className="relative flex-1 w-full h-[calc(100vh-48px)] p-4 overflow-hidden">
-        {/* Desktop Icons Grid */}
-        <div className="grid grid-flow-col grid-rows-6 gap-2 w-max h-full content-start select-none">
-          {Object.values(APPS).map((app) => (
-            <div
-              key={app.id}
-              onClick={(e) => {
-                e.stopPropagation();
-                launchApp(app.id);
-              }}
-              title={`Open ${app.title}`}
-              className="w-24 h-24 flex flex-col items-center justify-center rounded-2xl hover:bg-white/10 active:bg-white/20 text-slate-100 cursor-pointer p-2 transition-all group text-center"
-            >
-              <div
-                className={`w-12 h-12 rounded-2xl bg-gradient-to-tr ${app.color} p-2.5 flex items-center justify-center shadow-lg group-hover:scale-105 transition-transform mb-1.5`}
-              >
-                {getDesktopIcon(app.icon)}
-              </div>
-              <span className="text-[11px] font-medium leading-tight line-clamp-2 px-1 text-slate-200 group-hover:text-white drop-shadow">
-                {app.shortTitle}
-              </span>
-            </div>
-          ))}
-
-          {/* Pinned Mini Apps on Desktop */}
-          {installedMiniApps
-            .filter((mini) => mini.isPinnedToDesktop)
-            .map((mini) => (
-              <div
-                key={`miniapp-pin-${mini.id}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  soundEngine.playSfx('open');
-                  setActiveMiniAppId(mini.id);
-                  launchApp('miniapps');
-                }}
-                title={`Launch Mini App: ${mini.title} (v${mini.version})`}
-                className="w-24 h-24 flex flex-col items-center justify-center rounded-2xl hover:bg-white/10 active:bg-white/20 text-slate-100 cursor-pointer p-2 transition-all group text-center relative"
-              >
-                <div
-                  className={`w-12 h-12 rounded-2xl bg-gradient-to-tr ${mini.color} p-2.5 flex items-center justify-center shadow-lg group-hover:scale-105 transition-transform mb-1.5 relative border border-white/20`}
-                >
-                  <Gamepad2 className="w-6 h-6 text-white drop-shadow" />
-                  <span className="absolute -top-1 -right-1 px-1 py-0.2 text-[8px] font-bold bg-amber-400 text-slate-950 rounded-full shadow">
-                    MINI
-                  </span>
-                </div>
-                <span className="text-[11px] font-medium leading-tight line-clamp-2 px-1 text-slate-200 group-hover:text-white drop-shadow">
-                  {mini.shortTitle || mini.title}
-                </span>
-              </div>
-            ))}
-        </div>
+        {/* Desktop Icons Grid with Spring Physics & Drag Rearrangement */}
+        <DesktopIconGrid
+          apps={Object.values(APPS)}
+          pinnedMiniApps={installedMiniApps.filter((mini) => mini.isPinnedToDesktop)}
+          onLaunchApp={(appId) => launchApp(appId)}
+          onLaunchMiniApp={(miniId) => {
+            soundEngine.playSfx('open');
+            setActiveMiniAppId(miniId);
+            launchApp('miniapps');
+          }}
+        />
 
         {/* Windows Layer */}
         <div className="absolute inset-0 pointer-events-none">

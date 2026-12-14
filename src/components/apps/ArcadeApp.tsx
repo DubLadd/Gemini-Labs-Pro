@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { GoogleGenAI } from '@google/genai';
+import { generateGeminiContent } from '../../utils/geminiClient';
+import { getAISettings } from '../../utils/aiConfig';
 import { soundEngine } from '../../utils/audio';
 import {
   Gamepad2,
@@ -44,6 +45,7 @@ import {
   UploadCloud,
   Package,
   FileText,
+  Smartphone,
 } from 'lucide-react';
 import { SpriteEditor } from './arcade/SpriteEditor';
 import { TilemapEditor } from './arcade/TilemapEditor';
@@ -51,6 +53,7 @@ import { SfxStudio } from './arcade/SfxStudio';
 import { ParticleDesigner } from './arcade/ParticleDesigner';
 import { DebugInspector } from './arcade/DebugInspector';
 import { GameUploadModal } from './arcade/GameUploadModal';
+import { AndroidExportWizardModal } from './arcade/AndroidExportWizardModal';
 import {
   unpackGameZip,
   packageGameToZip,
@@ -1193,6 +1196,7 @@ export const ArcadeApp: React.FC<ArcadeAppProps> = ({ onShowToast }) => {
     fileList?: { path: string; size: number }[];
   } | null>(null);
   const [isExportingZip, setIsExportingZip] = useState<boolean>(false);
+  const [showAndroidWizard, setShowAndroidWizard] = useState<boolean>(false);
 
   // Canvas & Engine refs
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1823,13 +1827,23 @@ export const ArcadeApp: React.FC<ArcadeAppProps> = ({ onShowToast }) => {
       onShowToast('Gemini Upgrade Engine', `Refactoring game code: "${promptToUse}"...`, 'info');
     }
 
-    try {
-      const apiKey = import.meta.env.VITE_GEMINI_API_KEY || (process.env as any).GEMINI_API_KEY || 'AIzaSyDummyKey';
-      const ai = new GoogleGenAI({ apiKey });
+    if (!getAISettings().geminiEnabled) {
+      const enhancedCode = applyLocalCodeUpgrade(activeGameCode, promptToUse);
+      setActiveGameCode(enhancedCode);
+      setLastUpgradeMsg(`Local Upgrade Applied: ${promptToUse}`);
+      soundEngine.playSfx('success');
+      if (onShowToast) {
+        onShowToast('Upgrade Applied', 'Applied local enhancement recipe.', 'success');
+      }
+      setIsUpgrading(false);
+      setUpgradePrompt('');
+      return;
+    }
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash',
-        contents: `You are an elite game developer and creative code architect.
+    try {
+      const response = await generateGeminiContent({
+        model: 'gemini-4-hydrogen',
+        prompt: `You are an elite game developer and creative code architect.
 Upgrade the following JavaScript HTML5 Canvas game code based on this user request:
 "${promptToUse}"
 
@@ -1853,8 +1867,7 @@ REQUIREMENTS:
         setActiveGameCode(upgradedCode);
         setUpgradeDiff(`// Applied Upgrade: "${promptToUse}"\n// Added new features & game logic at ${new Date().toLocaleTimeString()}`);
         setLastUpgradeMsg(`Successfully upgraded game with: "${promptToUse}"`);
-        
-        // Update game template metadata
+
         setGames((prev) =>
           prev.map((g) =>
             g.id === selectedGameId
@@ -1876,13 +1889,8 @@ REQUIREMENTS:
         throw new Error('Could not parse valid game code from response.');
       }
     } catch (err: any) {
-      // Fallback local smart upgrade if API is offline
-      const enhancedCode = applyLocalCodeUpgrade(activeGameCode, promptToUse);
-      setActiveGameCode(enhancedCode);
-      setLastUpgradeMsg(`Local Upgrade Applied: ${promptToUse}`);
-      soundEngine.playSfx('success');
       if (onShowToast) {
-        onShowToast('Upgrade Applied', 'Applied local enhancement recipe.', 'success');
+        onShowToast('Upgrade Error', err?.message || 'Failed to upgrade game code.', 'warn');
       }
     } finally {
       setIsUpgrading(false);
@@ -1917,9 +1925,6 @@ REQUIREMENTS:
     }
 
     try {
-      const apiKey = import.meta.env.VITE_GEMINI_API_KEY || (process.env as any).GEMINI_API_KEY || 'AIzaSyDummyKey';
-      const ai = new GoogleGenAI({ apiKey });
-
       let promptText = `Create a complete, fun, playable 2D HTML5 canvas game from scratch based on:
 "${newGamePrompt}"`;
 
@@ -1938,9 +1943,9 @@ Preserve its core game mechanics while upgrading it to run seamlessly on the Pla
 
 Return ONLY the code within \`\`\`javascript ... \`\`\`.`;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash',
-        contents: promptText,
+      const response = await generateGeminiContent({
+        model: 'gemini-4-hydrogen',
+        prompt: promptText,
       });
 
       const text = response.text || '';
@@ -1986,7 +1991,7 @@ Return ONLY the code within \`\`\`javascript ... \`\`\`.`;
       }
     } catch (err: any) {
       if (onShowToast) {
-        onShowToast('Generator Error', 'Failed to generate game. Please try again.', 'warn');
+        onShowToast('Generator Error', err?.message || 'Failed to generate game. Please try again.', 'warn');
       }
     } finally {
       setIsGenerating(false);
@@ -2299,6 +2304,17 @@ Return ONLY the code within \`\`\`javascript ... \`\`\`.`;
               <Package className="w-3.5 h-3.5 text-amber-400" />
             )}
             Export ZIP
+          </button>
+          <button
+            onClick={() => {
+              soundEngine.playSfx('open');
+              setShowAndroidWizard(true);
+            }}
+            title="Automated Android APK & Gradle Export Wizard"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-xs font-semibold text-emerald-300 transition-colors"
+          >
+            <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
+            Export APK
           </button>
           <button
             onClick={() => setCrtEffect(!crtEffect)}
@@ -3326,6 +3342,19 @@ Return ONLY the code within \`\`\`javascript ... \`\`\`.`;
         onClose={() => setShowUploadModal(false)}
         onImportGame={handleImportGame}
         onSendToSynthesizer={handleSendToSynthesizer}
+        onShowToast={onShowToast}
+      />
+
+      {/* Automated Android APK & Gradle Export Wizard */}
+      <AndroidExportWizardModal
+        isOpen={showAndroidWizard}
+        onClose={() => setShowAndroidWizard(false)}
+        game={currentGame}
+        activeCode={activeGameCode}
+        sprites={sprites}
+        tilemap={tilemap}
+        sfxList={sfxList}
+        emitters={emitters}
         onShowToast={onShowToast}
       />
 

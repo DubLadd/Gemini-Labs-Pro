@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { soundEngine } from '../../utils/audio';
 import { WALLPAPERS } from '../../data/apps';
 import { WallpaperPreset } from '../../types/os';
-import { Palette, Volume2, ShieldCheck, Info, Cloud, Database, LogIn, LogOut, Image, Upload, Bot, Sparkles, Key } from 'lucide-react';
+import { Palette, Volume2, ShieldCheck, Info, Cloud, Database, LogIn, LogOut, Image, Upload, Bot, Sparkles } from 'lucide-react';
 import { useFirebase } from '../../firebase/FirebaseContext';
 import { getAISettings, saveAISettings, callBase44Agent } from '../../utils/aiConfig';
 
@@ -251,30 +251,17 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
         </h3>
 
         <div className="p-4 bg-white/5 rounded-xl border border-white/10 space-y-4">
-          {/* Custom Gemini API Key */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-200 flex items-center gap-1.5">
-              <Key className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Custom Gemini API Key (Multi-Account / Other Google Accounts)</span>
-            </label>
-            <div className="flex space-x-2">
-              <input
-                type="password"
-                placeholder="AIzaSy..."
-                value={aiSettings.geminiApiKey}
-                onChange={(e) => handleUpdateAISettings({ ...aiSettings, geminiApiKey: e.target.value })}
-                className="flex-1 bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs font-mono text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
-              />
-              <button
-                onClick={() => soundEngine.playSfx('success')}
-                className="px-3 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-medium transition-colors cursor-pointer text-xs"
-              >
-                Save Key
-              </button>
+          {/* Server-Managed Gemini Engine Notice */}
+          <div className="flex items-center justify-between p-3 rounded-xl bg-black/40 border border-white/10">
+            <div>
+              <span className="text-xs font-medium text-slate-200 block">Server-Side Gemini API Proxy</span>
+              <span className="text-[10px] text-slate-400">
+                Gemini inference, streaming, and Live API calls are handled automatically by the server via Settings &gt; Secrets.
+              </span>
             </div>
-            <p className="text-[10px] text-slate-400">
-              Input an API key from another Google Cloud project / account to power Gemini inferences across LabsOS.
-            </p>
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 shrink-0">
+              Active
+            </span>
           </div>
 
           {/* Feature Switches */}

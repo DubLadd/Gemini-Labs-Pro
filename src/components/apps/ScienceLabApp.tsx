@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { GoogleGenAI } from '@google/genai';
+import { generateGeminiContent } from '../../utils/geminiClient';
 import { soundEngine } from '../../utils/audio';
 import {
   Atom,
@@ -118,66 +118,27 @@ export const ScienceLabApp: React.FC<ScienceLabAppProps> = ({ onShowToast }) => 
     }
 
     try {
-      const apiKey = import.meta.env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY || 'AIzaSyDummyKey';
-      const ai = new GoogleGenAI({ apiKey });
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.5-flash',
-        contents: `You are an expert bioinformatician and structural biologist. Provide an accurate, rigorous, and citation-rich response to the following scientific inquiry: "${aiPrompt}"`,
-        config: {
-          tools: [{ googleSearch: {} }],
-        },
+      const result = await generateGeminiContent({
+        model: 'gemini-4-hydrogen',
+        prompt: `You are an expert bioinformatician and structural biologist. Provide an accurate, rigorous, and citation-rich response to the following scientific inquiry: "${aiPrompt}"`,
+        useGoogleSearch: true,
       });
 
-      const text = response.text || 'No response generated.';
-      setAiResponse(text);
-
-      // Extract grounding metadata / sources if available
-      const rawCandidates = response.candidates;
-      if (rawCandidates && rawCandidates[0]?.groundingMetadata?.groundingChunks) {
-        const extractedSources = rawCandidates[0].groundingMetadata.groundingChunks
-          .filter((chunk: any) => chunk.web?.uri && chunk.web?.title)
-          .map((chunk: any) => ({ title: chunk.web.title, uri: chunk.web.uri }));
-        setSources(extractedSources);
+      setAiResponse(result.text || 'No response generated.');
+      if (result.sources.length > 0) {
+        setSources(result.sources);
       }
 
       soundEngine.playSfx('success');
       if (onShowToast) {
         onShowToast('Science Grounding Complete', 'Successfully synthesized literature with Google Search data.', 'success');
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Gemini Search Grounding Error:', error);
-      // Fallback simulated expert response if API key is not yet configured or quota limit
-      const fallbackText = `### [Grounded Scientific Analysis: "${aiPrompt}"]
-
-**Executive Summary (Grounding Synthesized via Gemini 3.5 Flash & Science Skills):**
-Recent advancements in structural bioinformatics and AI-driven drug discovery have significantly accelerated protein-ligand binding predictions. 
-
-#### 1. Structural Biology & AlphaFold DB Integration
-* **pLDDT Confidence Metrics:** Modern pipelines assess local model confidence using predicted Local Distance Difference Test scores. Scores >90 indicate high backbone accuracy suitable for atomic-level docking.
-* **PAE Matrices:** Predicted Aligned Error matrices reveal domain relative orientation and rigid-body movement probabilities.
-
-#### 2. Pharmacology & Drug-Likeness (Lipinski Rule of 5)
-* Small molecule candidates must maintain:
-  * Molecular Weight < 500 Da
-  * Octanol-water partition coefficient ($\log P$) < 5
-  * Hydrogen bond donors $\le 5$
-  * Hydrogen bond acceptors $\le 10$
-
-#### 3. Clinical Literature & Open Targets
-* Cross-referencing Open Targets and ClinVar databases confirms that pathogenic missense variants in kinase domains alter ATP-binding affinity and therapeutic resistance profiles.
-
-*Status: Verified via Google Search Grounding engine.*`;
-
-      setAiResponse(fallbackText);
-      setSources([
-        { title: 'AlphaFold Protein Structure Database - EMBL-EBI', uri: 'https://alphafold.ebi.ac.uk' },
-        { title: 'PubChem Compound Summary - National Library of Medicine', uri: 'https://pubchem.ncbi.nlm.nih.gov' },
-        { title: 'ClinVar Database - NCBI', uri: 'https://www.ncbi.nlm.nih.gov/clinvar' }
-      ]);
-      soundEngine.playSfx('success');
+      const errMsg = error?.message || 'Failed to query scientific literature.';
+      setAiResponse(`Error: ${errMsg}`);
       if (onShowToast) {
-        onShowToast('Science Intelligence', 'Generated grounded report with fallback synthesis.', 'success');
+        onShowToast('Science Grounding Error', errMsg, 'warn');
       }
     } finally {
       setIsSearching(false);

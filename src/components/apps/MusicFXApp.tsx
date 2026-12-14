@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { GoogleGenAI } from '@google/genai';
+import { generateGeminiContent } from '../../utils/geminiClient';
+import { getAISettings } from '../../utils/aiConfig';
 import {
   flowAudioEngine,
   FlowGenre,
@@ -824,10 +825,19 @@ export const MusicFXApp: React.FC<{
       onShowToast('Gemini Lyrics Forge', `Writing ${lyricsGenreTarget} lyrics...`, 'info');
     }
 
-    try {
-      const apiKey = import.meta.env.VITE_GEMINI_API_KEY || (process.env as any).GEMINI_API_KEY || 'AIzaSyDummyKey';
-      const ai = new GoogleGenAI({ apiKey });
+    if (!getAISettings().geminiEnabled) {
+      const fallbackLyrics = generateLocalFallbackLyrics(lyricsTopic, lyricsGenreTarget, bpm);
+      setCurrentLyricsText(fallbackLyrics);
+      setLyricsTitle(lyricsTopic.slice(0, 36));
+      soundEngine.playSfx('success');
+      if (onShowToast) {
+        onShowToast('Lyrics Generated', 'Generated complete multi-genre lyric blueprint.', 'success');
+      }
+      setIsGeneratingLyrics(false);
+      return;
+    }
 
+    try {
       const prompt = `You are a legendary multi-genre lyricist and music producer specializing in ${lyricsGenreTarget}, Techno, Trap Phonk, Drum & Bass, Dubstep, Grunge, and Lo-Fi.
 Write authentic, impactful song lyrics for the following concept:
 Topic / Mood: "${lyricsTopic}"
@@ -847,9 +857,9 @@ STYLE GUIDELINES FOR ${lyricsGenreTarget}:
 Include structural headers like [INTRO], [VERSE 1], [PRE-CHORUS], [HOOK / DROP], [VERSE 2], [BRIDGE], [OUTRO].
 Return ONLY the raw lyrics text.`;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: prompt,
+      const response = await generateGeminiContent({
+        model: 'gemini-4-hydrogen',
+        prompt,
       });
 
       const generatedText = response.text?.trim() || '';
@@ -861,16 +871,11 @@ Return ONLY the raw lyrics text.`;
           onShowToast('Lyrics Forged', 'Generated custom song lyrics with Gemini!', 'success');
         }
       } else {
-        throw new Error('Empty response');
+        throw new Error('Received empty lyrics from server.');
       }
-    } catch {
-      // Local intelligent lyric generation fallback
-      const fallbackLyrics = generateLocalFallbackLyrics(lyricsTopic, lyricsGenreTarget, bpm);
-      setCurrentLyricsText(fallbackLyrics);
-      setLyricsTitle(lyricsTopic.slice(0, 36));
-      soundEngine.playSfx('success');
+    } catch (err: any) {
       if (onShowToast) {
-        onShowToast('Lyrics Generated', 'Generated complete multi-genre lyric blueprint.', 'success');
+        onShowToast('Gemini Lyrics Error', err?.message || 'Failed to generate lyrics.', 'warn');
       }
     } finally {
       setIsGeneratingLyrics(false);
@@ -886,10 +891,18 @@ Return ONLY the raw lyrics text.`;
       onShowToast('AI Lyric Upgrader', `Mutating lyrics with "${upgradeType}"...`, 'info');
     }
 
-    try {
-      const apiKey = import.meta.env.VITE_GEMINI_API_KEY || (process.env as any).GEMINI_API_KEY || 'AIzaSyDummyKey';
-      const ai = new GoogleGenAI({ apiKey });
+    if (!getAISettings().geminiEnabled) {
+      const locallyUpgraded = applyLocalLyricMutation(currentLyricsText, upgradeType);
+      setCurrentLyricsText(locallyUpgraded);
+      soundEngine.playSfx('success');
+      if (onShowToast) {
+        onShowToast('Upgrade Applied', `Applied local lyric mutation: ${upgradeType}`, 'success');
+      }
+      setIsUpgradingLyrics(false);
+      return;
+    }
 
+    try {
       const prompt = `You are an elite music producer and lyric doctor.
 Take the following song lyrics and UPGRADE/MUTATE them according to this instruction:
 "${upgradeType}"
@@ -905,9 +918,9 @@ REQUIREMENTS:
 3. Maximize rhyme density and rhythmic punch.
 4. Return ONLY the upgraded lyrics.`;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: prompt,
+      const response = await generateGeminiContent({
+        model: 'gemini-4-hydrogen',
+        prompt,
       });
 
       const upgraded = response.text?.trim() || '';
@@ -918,15 +931,11 @@ REQUIREMENTS:
           onShowToast('Upgrade Complete', `Lyrics upgraded with ${upgradeType}!`, 'success');
         }
       } else {
-        throw new Error('Fallback needed');
+        throw new Error('Received empty upgraded lyrics from server.');
       }
-    } catch {
-      // Local smart upgrade transformation
-      const locallyUpgraded = applyLocalLyricMutation(currentLyricsText, upgradeType);
-      setCurrentLyricsText(locallyUpgraded);
-      soundEngine.playSfx('success');
+    } catch (err: any) {
       if (onShowToast) {
-        onShowToast('Upgrade Applied', `Applied local lyric mutation: ${upgradeType}`, 'success');
+        onShowToast('Lyric Upgrade Error', err?.message || 'Failed to upgrade lyrics.', 'warn');
       }
     } finally {
       setIsUpgradingLyrics(false);

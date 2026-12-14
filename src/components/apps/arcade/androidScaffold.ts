@@ -1,0 +1,790 @@
+import JSZip from 'jszip';
+import { GameTemplate } from '../ArcadeApp';
+import { SpriteData, TilemapData, SfxPreset, ParticleEmitterConfig } from './types';
+
+export interface AndroidExportConfig {
+  appName: string;
+  packageName: string;
+  versionName: string;
+  versionCode: number;
+  minSdk: number;
+  targetSdk: number;
+  orientation: 'landscape' | 'portrait' | 'sensor';
+  includeSprites: boolean;
+  includeTilemapAndFx: boolean;
+  enableLocalDownloadsBridge: boolean;
+  enableTouchControls: boolean;
+  includeGithubActionsCi: boolean;
+}
+
+export interface ScaffoldFile {
+  path: string;
+  content: string | Uint8Array;
+  language: 'kotlin' | 'xml' | 'gradle' | 'html' | 'js' | 'json' | 'yaml' | 'properties' | 'binary';
+  description: string;
+}
+
+export function sanitizePackageSegment(raw: string): string {
+  const cleaned = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!cleaned) return 'game';
+  return /^[a-z]/.test(cleaned) ? cleaned : `g${cleaned}`;
+}
+
+export function createDefaultAndroidConfig(game: GameTemplate): AndroidExportConfig {
+  const seg = sanitizePackageSegment(game.id);
+  return {
+    appName: game.title.slice(0, 32),
+    packageName: `com.labsos.arcade.${seg}`,
+    versionName: game.version || '1.0.0',
+    versionCode: 1,
+    minSdk: 24,
+    targetSdk: 35,
+    orientation: 'landscape',
+    includeSprites: true,
+    includeTilemapAndFx: true,
+    enableLocalDownloadsBridge: true,
+    enableTouchControls: true,
+    includeGithubActionsCi: true,
+  };
+}
+
+/**
+ * Renders a SpriteData's first frame (or horizontal sprite sheet of all frames) to a PNG Uint8Array.
+ */
+async function renderSpriteToPngBytes(sprite: SpriteData): Promise<Uint8Array | null> {
+  if (typeof document === 'undefined' || !sprite.frames?.length) return null;
+  const frameCount = sprite.frames.length;
+  const scale = 4; // Crisp pixel-art upscaling for Android textures
+  const canvas = document.createElement('canvas');
+  canvas.width = sprite.width * frameCount * scale;
+  canvas.height = sprite.height * scale;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.imageSmoothingEnabled = false;
+  sprite.frames.forEach((frame, fIdx) => {
+    const offsetX = fIdx * sprite.width * scale;
+    frame.forEach((row, y) => {
+      row.forEach((color, x) => {
+        if (color) {
+          ctx.fillStyle = color;
+          ctx.fillRect(offsetX + x * scale, y * scale, scale, scale);
+        }
+      });
+    });
+  });
+
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+  if (!blob) return null;
+  const buffer = await blob.arrayBuffer();
+  return new Uint8Array(buffer);
+}
+
+/**
+ * Generates an entire Android Studio / Gradle project scaffold for the current Playground Studio game.
+ */
+export async function generateAndroidProjectScaffold(
+  game: GameTemplate,
+  activeCode: string,
+  config: AndroidExportConfig,
+  sprites: SpriteData[],
+  tilemap?: TilemapData,
+  sfxList?: SfxPreset[],
+  emitters?: ParticleEmitterConfig[]
+): Promise<ScaffoldFile[]> {
+  const pkgPath = config.packageName.replace(/\./g, '/');
+  const files: ScaffoldFile[] = [];
+
+  // 1. gradle/libs.versions.toml
+  files.push({
+    path: 'gradle/libs.versions.toml',
+    language: 'properties',
+    description: 'Gradle Version Catalog for AGP, Kotlin, and AndroidX dependencies',
+    content: `[versions]
+agp = "8.7.2"
+kotlin = "2.0.21"
+coreKtx = "1.15.0"
+appcompat = "1.7.0"
+webkit = "1.12.1"
+
+[libraries]
+androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
+androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+`,
+  });
+
+  // 2. settings.gradle.kts
+  files.push({
+    path: 'settings.gradle.kts',
+    language: 'gradle',
+    description: 'Root Gradle settings and repository configuration',
+    content: `pluginManagement {
+    repositories {
+        google {
+            content {
+                includeGroupByRegex("com\\\\.android.*")
+                includeGroupByRegex("com\\\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "${config.appName.replace(/"/g, '')}"
+include(":app")
+`,
+  });
+
+  // 3. build.gradle.kts (Project level)
+  files.push({
+    path: 'build.gradle.kts',
+    language: 'gradle',
+    description: 'Top-level Gradle build script',
+    content: `// Top-level build file generated by Playground Studio // LabsOS Android Export Wizard
+plugins {
+    alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.kotlin.android) apply false
+}
+`,
+  });
+
+  // 4. gradle.properties
+  files.push({
+    path: 'gradle.properties',
+    language: 'properties',
+    description: 'Gradle JVM flags and AndroidX configuration',
+    content: `org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+android.useAndroidX=true
+kotlin.code.style=official
+android.nonTransitiveRClass=true
+`,
+  });
+
+  // 5. gradle/wrapper/gradle-wrapper.properties
+  files.push({
+    path: 'gradle/wrapper/gradle-wrapper.properties',
+    language: 'properties',
+    description: 'Gradle wrapper distribution pin (Gradle 8.9)',
+    content: `distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+distributionUrl=https\\://services.gradle.org/distributions/gradle-8.9-bin.zip
+networkTimeout=10000
+validateDistributionUrl=true
+zipStoreBase=GRADLE_USER_HOME
+zipStorePath=wrapper/dists
+`,
+  });
+
+  // 6. app/build.gradle.kts
+  files.push({
+    path: 'app/build.gradle.kts',
+    language: 'gradle',
+    description: 'Android application module Gradle build script (APK packaging rules)',
+    content: `plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+}
+
+android {
+    namespace = "${config.packageName}"
+    compileSdk = ${config.targetSdk}
+
+    defaultConfig {
+        applicationId = "${config.packageName}"
+        minSdk = ${config.minSdk}
+        targetSdk = ${config.targetSdk}
+        versionCode = ${config.versionCode}
+        versionName = "${config.versionName}"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+        debug {
+            applicationIdSuffix = ".debug"
+            isDebuggable = true
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+    androidResources {
+        noCompress += listOf("json", "js", "html", "png")
+    }
+}
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.webkit)
+}
+`,
+  });
+
+  // 7. app/proguard-rules.pro
+  files.push({
+    path: 'app/proguard-rules.pro',
+    language: 'properties',
+    description: 'ProGuard / R8 keep rules for WebView JavaScript bridge',
+    content: `-keepclassmembers class ${config.packageName}.** {
+    @android.webkit.JavascriptInterface <methods>;
+}
+`,
+  });
+
+  // 8. app/src/main/AndroidManifest.xml
+  const manifestOrientation =
+    config.orientation === 'landscape'
+      ? 'sensorLandscape'
+      : config.orientation === 'portrait'
+      ? 'portrait'
+      : 'fullSensor';
+
+  files.push({
+    path: 'app/src/main/AndroidManifest.xml',
+    language: 'xml',
+    description: 'Android application manifest with hardware acceleration and storage permissions',
+    content: `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+
+    <application
+        android:allowBackup="true"
+        android:hardwareAccelerated="true"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.LabsGame">
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout"
+            android:exported="true"
+            android:screenOrientation="${manifestOrientation}">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+`,
+  });
+
+  // 9. app/src/main/res/values/strings.xml & themes.xml
+  files.push({
+    path: 'app/src/main/res/values/strings.xml',
+    language: 'xml',
+    description: 'Android string resources',
+    content: `<resources>
+    <string name="app_name">${config.appName.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</string>
+</resources>
+`,
+  });
+
+  files.push({
+    path: 'app/src/main/res/values/themes.xml',
+    language: 'xml',
+    description: 'Full-screen dark immersive Android theme',
+    content: `<resources>
+    <style name="Theme.LabsGame" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+    </style>
+</resources>
+`,
+  });
+
+  // 10. app/src/main/java/.../MainActivity.kt
+  const downloadBridgeClass = config.enableLocalDownloadsBridge
+    ? `
+    inner class LabsDownloadBridge(private val context: Context) {
+        @JavascriptInterface
+        fun saveToDownloads(fileName: String, content: String, mimeType: String = "text/plain"): Boolean {
+            return try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    }
+                    val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    uri?.let {
+                        context.contentResolver.openOutputStream(it)?.use { out ->
+                            out.write(content.toByteArray(Charsets.UTF_8))
+                            out.flush()
+                        }
+                        runOnUiThread {
+                            Toast.makeText(context, "Saved $fileName to Downloads/", Toast.LENGTH_SHORT).show()
+                        }
+                        true
+                    } ?: false
+                } else {
+                    val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    if (!dir.exists()) dir.mkdirs()
+                    File(dir, fileName).writeText(content, Charsets.UTF_8)
+                    runOnUiThread {
+                        Toast.makeText(context, "Saved $fileName to Downloads/", Toast.LENGTH_SHORT).show()
+                    }
+                    true
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                false
+            }
+        }
+    }`
+    : '';
+
+  const bridgeRegistration = config.enableLocalDownloadsBridge
+    ? `webView.addJavascriptInterface(LabsDownloadBridge(this), "LabsAndroid")`
+    : '';
+
+  files.push({
+    path: `app/src/main/java/${pkgPath}/MainActivity.kt`,
+    language: 'kotlin',
+    description: 'Native Android Kotlin Activity hosting hardware-accelerated WebView + Downloads bridge',
+    content: `package ${config.packageName}
+
+import android.annotation.SuppressLint
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Color
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.webkit.WebViewAssetLoader
+import java.io.File
+
+class MainActivity : AppCompatActivity() {
+    private lateinit var webView: WebView
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        webView = WebView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.cacheMode = WebSettings.LOAD_DEFAULT
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        }
+
+        val assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView,
+                request: WebResourceRequest
+            ): WebResourceResponse? {
+                return assetLoader.shouldInterceptRequest(request.url)
+            }
+        }
+        webView.webChromeClient = WebChromeClient()
+        ${bridgeRegistration}
+
+        setContentView(webView)
+        enableImmersiveMode()
+        webView.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
+    }
+
+    private fun enableImmersiveMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.let { controller ->
+                controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            )
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        webView.onResume()
+        enableImmersiveMode()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        webView.onPause()
+    }
+${downloadBridgeClass}
+}
+`,
+  });
+
+  // 11. Android WebView Assets (index.html, game.js, engine-runner.js)
+  const touchOverlayHtml = config.enableTouchControls
+    ? `
+  <div id="touch-controls">
+    <div class="dpad">
+      <button data-key="left">◀</button>
+      <div class="dpad-col">
+        <button data-key="up">▲</button>
+        <button data-key="down">▼</button>
+      </div>
+      <button data-key="right">▶</button>
+    </div>
+    <div class="actions">
+      <button data-key="fire" class="btn-fire">FIRE</button>
+      <button data-key="a" class="btn-act">ACT</button>
+    </div>
+  </div>`
+    : '';
+
+  files.push({
+    path: 'app/src/main/assets/www/index.html',
+    language: 'html',
+    description: 'Android WebView entry HTML with mobile viewport and touch gamepad',
+    content: `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>${config.appName}</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; }
+    html, body { width: 100%; height: 100%; background: #020617; color: #f8fafc; font-family: system-ui, sans-serif; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+    #hud { position: fixed; top: 8px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 700; color: #38bdf8; pointer-events: none; z-index: 10; }
+    canvas { max-width: 100vw; max-height: 100vh; aspect-ratio: 700 / 525; background: #000; border: 2px solid rgba(56,189,248,0.4); border-radius: 8px; }
+    #touch-controls { position: fixed; bottom: 14px; left: 16px; right: 16px; display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none; z-index: 20; }
+    .dpad, .actions { display: flex; gap: 8px; align-items: center; pointer-events: auto; }
+    .dpad-col { display: flex; flex-direction: column; gap: 8px; }
+    #touch-controls button { width: 52px; height: 52px; border-radius: 14px; background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(56, 189, 248, 0.45); color: #e2e8f0; font-size: 16px; font-weight: 800; backdrop-filter: blur(6px); }
+    #touch-controls button:active { background: rgba(56, 189, 248, 0.45); transform: scale(0.94); }
+    .btn-fire { background: rgba(236, 72, 153, 0.35) !important; border-color: rgba(236, 72, 153, 0.7) !important; width: 64px !important; height: 64px !important; border-radius: 999px !important; }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <span>${config.appName}</span>
+    <span id="score-label">SCORE: 0 | LIVES: ${game.params.lives}</span>
+  </div>
+  <canvas id="gameCanvas" width="700" height="525"></canvas>
+  ${touchOverlayHtml}
+  <script src="game.js"></script>
+  <script src="engine-runner.js"></script>
+</body>
+</html>
+`,
+  });
+
+  files.push({
+    path: 'app/src/main/assets/www/game.js',
+    language: 'js',
+    description: 'Compiled Playground Studio game loop script (init, update, render)',
+    content: activeCode,
+  });
+
+  files.push({
+    path: 'app/src/main/assets/www/engine-runner.js',
+    language: 'js',
+    description: 'Android WebView engine runner with sprite loader, touch pad, and Downloads bridge',
+    content: `// LabsOS Playground Studio — Android WebView Runtime Bridge
+window.addEventListener('load', async () => {
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const scoreEl = document.getElementById('score-label');
+
+  // Load Sprite Manifest if bundled
+  const spriteMap = {};
+  try {
+    const res = await fetch('../sprites/sprites.json');
+    if (res.ok) {
+      const list = await res.json();
+      list.forEach((s) => { spriteMap[s.id] = s; spriteMap[s.name] = s; });
+    }
+  } catch (e) {}
+
+  const engine = {
+    width: canvas.width,
+    height: canvas.height,
+    time: 0,
+    score: 0,
+    lives: ${game.params.lives},
+    params: ${JSON.stringify(game.params, null, 2)},
+    keys: {},
+    pad: { left: false, right: false, up: false, down: false, a: false, b: false, fire: false },
+    particles: [],
+    shake: 0,
+    drawSprite: (name, x, y, scale = 2) => {
+      const spr = spriteMap[name];
+      if (!spr || !spr.frames || !spr.frames.length) return false;
+      const frameIdx = Math.floor((engine.time * (spr.fps || 6)) % spr.frames.length);
+      const grid = spr.frames[frameIdx];
+      for (let py = 0; py < grid.length; py++) {
+        for (let px = 0; px < grid[py].length; px++) {
+          if (grid[py][px]) {
+            ctx.fillStyle = grid[py][px];
+            ctx.fillRect(x + px * scale, y + py * scale, scale, scale);
+          }
+        }
+      }
+      return true;
+    },
+    playSound: () => {},
+    spawnSparks: (x, y, count = 10, color = '#38bdf8') => {
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const spd = 40 + Math.random() * 140;
+        engine.particles.push({ x, y, vx: Math.cos(angle) * spd, vy: Math.sin(angle) * spd, life: 0.4, color, size: 2.5 });
+      }
+    },
+    triggerShake: (amt) => { engine.shake = Math.max(engine.shake, amt); },
+    addScore: (pts) => {
+      engine.score += pts;
+      if (scoreEl) scoreEl.textContent = 'SCORE: ' + engine.score + ' | LIVES: ' + engine.lives;
+    },
+    loseLife: () => {
+      engine.lives--;
+      if (scoreEl) scoreEl.textContent = 'SCORE: ' + engine.score + ' | LIVES: ' + engine.lives;
+      if (engine.lives <= 0) {
+        if (window.LabsAndroid && typeof window.LabsAndroid.saveToDownloads === 'function') {
+          window.LabsAndroid.saveToDownloads('${game.id}-highscore.txt', 'Final Score: ' + engine.score, 'text/plain');
+        }
+        engine.lives = ${game.params.lives};
+        engine.score = 0;
+        if (typeof init === 'function') init(engine);
+      }
+    },
+    exportSaveToAndroidDownloads: (fileName, text) => {
+      if (window.LabsAndroid && typeof window.LabsAndroid.saveToDownloads === 'function') {
+        return window.LabsAndroid.saveToDownloads(fileName, text, 'text/plain');
+      }
+      return false;
+    }
+  };
+
+  window.addEventListener('keydown', (e) => { engine.keys[e.code] = true; engine.keys[e.key] = true; });
+  window.addEventListener('keyup', (e) => { engine.keys[e.code] = false; engine.keys[e.key] = false; });
+
+  document.querySelectorAll('#touch-controls button[data-key]').forEach((btn) => {
+    const k = btn.getAttribute('data-key');
+    const setKey = (val) => {
+      engine.pad[k] = val;
+      if (k === 'left') engine.keys['ArrowLeft'] = val;
+      if (k === 'right') engine.keys['ArrowRight'] = val;
+      if (k === 'up') engine.keys['ArrowUp'] = val;
+      if (k === 'down') engine.keys['ArrowDown'] = val;
+      if (k === 'fire' || k === 'a') engine.keys['Space'] = val;
+    };
+    btn.addEventListener('touchstart', (e) => { e.preventDefault(); setKey(true); });
+    btn.addEventListener('touchend', (e) => { e.preventDefault(); setKey(false); });
+    btn.addEventListener('mousedown', () => setKey(true));
+    btn.addEventListener('mouseup', () => setKey(false));
+  });
+
+  if (typeof init === 'function') init(engine);
+
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.08, (now - last) / 1000);
+    last = now;
+    engine.time += dt;
+
+    if (typeof update === 'function') update(engine, dt);
+
+    for (let i = engine.particles.length - 1; i >= 0; i--) {
+      const p = engine.particles[i];
+      p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+      if (p.life <= 0) engine.particles.splice(i, 1);
+    }
+
+    ctx.save();
+    if (engine.shake > 0.2) {
+      ctx.translate((Math.random() - 0.5) * engine.shake, (Math.random() - 0.5) * engine.shake);
+      engine.shake *= 0.85;
+    }
+
+    if (typeof render === 'function') render(engine, ctx);
+
+    for (const p of engine.particles) {
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+});
+`,
+  });
+
+  // 12. Sprites (JSON + PNG Sprite Sheets)
+  if (config.includeSprites && sprites.length > 0) {
+    files.push({
+      path: 'app/src/main/assets/sprites/sprites.json',
+      language: 'json',
+      description: 'Pixel matrix definitions for all game sprites',
+      content: JSON.stringify(sprites, null, 2),
+    });
+
+    for (const sprite of sprites) {
+      const pngBytes = await renderSpriteToPngBytes(sprite);
+      if (pngBytes) {
+        files.push({
+          path: `app/src/main/assets/sprites/${sanitizePackageSegment(sprite.id)}.png`,
+          language: 'binary',
+          description: `PNG Sprite Sheet (${sprite.width}x${sprite.height} × ${sprite.frames.length} frames)`,
+          content: pngBytes,
+        });
+      }
+    }
+  }
+
+  // 13. Tilemaps, SFX, Particles
+  if (config.includeTilemapAndFx) {
+    if (tilemap) {
+      files.push({
+        path: 'app/src/main/assets/data/tilemap.json',
+        language: 'json',
+        description: 'Level grid tilemap matrix',
+        content: JSON.stringify(tilemap, null, 2),
+      });
+    }
+    if (sfxList && sfxList.length > 0) {
+      files.push({
+        path: 'app/src/main/assets/data/sfx-presets.json',
+        language: 'json',
+        description: 'Synthesizer SFX waveform parameters',
+        content: JSON.stringify(sfxList, null, 2),
+      });
+    }
+    if (emitters && emitters.length > 0) {
+      files.push({
+        path: 'app/src/main/assets/data/particles.json',
+        language: 'json',
+        description: 'Particle emitter configurations',
+        content: JSON.stringify(emitters, null, 2),
+      });
+    }
+  }
+
+  // 14. GitHub Actions CI for automated APK build
+  if (config.includeGithubActionsCi) {
+    files.push({
+      path: '.github/workflows/android-apk.yml',
+      language: 'yaml',
+      description: 'GitHub Actions workflow to build & upload a debug/release Android APK artifact',
+      content: `name: Build Android APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build Debug APK
+        run: gradle assembleDebug
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${game.id}-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+`,
+    });
+  }
+
+  // 15. README.md
+  files.push({
+    path: 'README.md',
+    language: 'properties',
+    description: 'Build & APK compilation guide',
+    content: `# ${config.appName} — Android APK Scaffold
+
+Generated automatically by **Playground Studio // Android Export Wizard**.
+
+## Build APK Locally
+1. Extract this archive and open the folder in **Android Studio (Ladybug or newer)**.
+2. Wait for Gradle Sync (\`gradle/libs.versions.toml\`, AGP 8.7.2, Kotlin 2.0.21).
+3. Click **Build > Build Bundle(s) / APK(s) > Build APK(s)** or run:
+   \`\`\`bash
+   gradle assembleDebug
+   \`\`\`
+4. Find your compiled APK at:
+   \`app/build/outputs/apk/debug/app-debug.apk\`
+
+## Automated Cloud APK via GitHub Actions
+Push this folder to a GitHub repository and run the **Build Android APK** workflow under the Actions tab to download a compiled \`.apk\` artifact without installing Android Studio locally.
+`,
+  });
+
+  return files;
+}
+
+export async function packageAndroidScaffoldToZip(files: ScaffoldFile[]): Promise<Blob> {
+  const zip = new JSZip();
+  for (const file of files) {
+    zip.file(file.path, file.content);
+  }
+  return await zip.generateAsync({ type: 'blob' });
+}

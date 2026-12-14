@@ -3,6 +3,7 @@
   "appId": "1:272101396701:web:70ae55528110e254808b34",
   "apiKey": "AIzaSyDRcoNYT-OdKcR6mRfmGsXzbhicppMVGHQ",
   "authDomain": "gen-lang-client-0414271931.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-googlelabsosshel-e19ab860-d443-4ef0-ab2d-a2e23447c78b",
   "storageBucket": "gen-lang-client-0414271931.firebasestorage.app",
   "messagingSenderId": "272101396701",
   "measurementId": "",

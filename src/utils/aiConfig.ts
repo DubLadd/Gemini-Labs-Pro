@@ -1,5 +1,4 @@
 export interface AISettings {
-  geminiApiKey: string;
   base44Enabled: boolean;
   geminiEnabled: boolean;
 }
@@ -8,17 +7,21 @@ const STORAGE_KEY = 'labs_ai_settings_v1';
 
 export const getAISettings = (): AISettings => {
   if (typeof window === 'undefined') {
-    return { geminiApiKey: '', base44Enabled: true, geminiEnabled: true };
+    return { base44Enabled: true, geminiEnabled: true };
   }
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      return JSON.parse(raw);
+      const parsed = JSON.parse(raw);
+      return {
+        base44Enabled: parsed.base44Enabled ?? true,
+        geminiEnabled: parsed.geminiEnabled ?? true,
+      };
     }
   } catch (e) {
     console.error('Error reading AI settings:', e);
   }
-  return { geminiApiKey: '', base44Enabled: true, geminiEnabled: true };
+  return { base44Enabled: true, geminiEnabled: true };
 };
 
 export const saveAISettings = (settings: AISettings) => {

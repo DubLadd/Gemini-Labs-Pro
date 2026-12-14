@@ -11,7 +11,18 @@ import {
   handleFirestoreError,
   OperationType,
 } from './config';
-import { doc, getDoc, setDoc, updateDoc, collection, getDocs, deleteDoc } from 'firebase/firestore';
+import {
+  doc,
+  getDoc,
+  setDoc,
+  updateDoc,
+  collection,
+  getDocs,
+  deleteDoc,
+  query,
+  where,
+  limit,
+} from 'firebase/firestore';
 import { FileItem } from '../utils/fileSystem';
 
 export interface UserProfileData {
@@ -24,6 +35,15 @@ export interface UserProfileData {
   soundEnabled?: boolean;
 }
 
+export interface KeepNoteItem {
+  id: string;
+  title: string;
+  content: string;
+  color: string;
+  pinned: boolean;
+  updatedAt?: string;
+}
+
 interface FirebaseContextType {
   user: User | null;
   loading: boolean;
@@ -34,9 +54,17 @@ interface FirebaseContextType {
   syncFileToCloud: (file: FileItem, folderId?: string) => Promise<void>;
   deleteFileFromCloud: (fileId: string) => Promise<void>;
   fetchCloudFiles: () => Promise<FileItem[]>;
+  fetchNotes: () => Promise<KeepNoteItem[]>;
+  saveNote: (note: KeepNoteItem) => Promise<void>;
+  deleteNote: (noteId: string) => Promise<void>;
 }
 
 const FirebaseContext = createContext<FirebaseContextType | undefined>(undefined);
+
+function sanitizeDocId(rawId: string): string {
+  const cleaned = rawId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  return cleaned || `item_${Date.now()}`;
+}
 
 export const FirebaseProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
@@ -55,9 +83,9 @@ export const FirebaseProvider: React.FC<{ children: ReactNode }> = ({ children }
           } else {
             const initialProfile: UserProfileData = {
               id: currentUser.uid,
-              email: currentUser.email || '',
-              displayName: currentUser.displayName || 'Labs Explorer',
-              photoURL: currentUser.photoURL || '',
+              email: (currentUser.email || '').slice(0, 256),
+              displayName: (currentUser.displayName || 'Labs Explorer').slice(0, 120),
+              photoURL: (currentUser.photoURL || '').slice(0, 1024),
               wallpaperId: 'cyber-grid',
               volume: 0.8,
               soundEnabled: true,
@@ -105,7 +133,7 @@ export const FirebaseProvider: React.FC<{ children: ReactNode }> = ({ children }
     const path = `users/${user.uid}`;
     try {
       const userDocRef = doc(db, 'users', user.uid);
-      const updates: any = {
+      const updates: Record<string, unknown> = {
         ...prefs,
         updatedAt: serverTimestamp(),
       };
@@ -118,24 +146,39 @@ export const FirebaseProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   const syncFileToCloud = async (file: FileItem, folderId: string = 'root') => {
     if (!user) return;
-    const path = `users/${user.uid}/files/${file.id}`;
+    const safeId = sanitizeDocId(file.id);
+    const path = `users/${user.uid}/files/${safeId}`;
     try {
-      const fileDocRef = doc(db, 'users', user.uid, 'files', file.id);
-      await setDoc(
-        fileDocRef,
-        {
-          id: file.id,
-          name: file.name,
-          extension: file.extension,
-          size: file.size,
-          content: file.content,
-          folderId,
+      const fileDocRef = doc(db, 'users', user.uid, 'files', safeId);
+      const existingSnap = await getDoc(fileDocRef);
+      const safeName = (file.name || 'Untitled').slice(0, 256);
+      const safeExt = (file.extension || 'txt').slice(0, 32);
+      const safeSize = (file.size || '1.0 KB').slice(0, 64);
+      const safeContent = (file.content || '').slice(0, 524288);
+      const safeFolder = (folderId || 'root').slice(0, 128);
+
+      if (existingSnap.exists()) {
+        await updateDoc(fileDocRef, {
+          name: safeName,
+          extension: safeExt,
+          size: safeSize,
+          content: safeContent,
+          folderId: safeFolder,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(fileDocRef, {
+          id: safeId,
+          name: safeName,
+          extension: safeExt,
+          size: safeSize,
+          content: safeContent,
+          folderId: safeFolder,
           ownerId: user.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+        });
+      }
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, path);
     }
@@ -143,9 +186,10 @@ export const FirebaseProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   const deleteFileFromCloud = async (fileId: string) => {
     if (!user) return;
-    const path = `users/${user.uid}/files/${fileId}`;
+    const safeId = sanitizeDocId(fileId);
+    const path = `users/${user.uid}/files/${safeId}`;
     try {
-      const fileDocRef = doc(db, 'users', user.uid, 'files', fileId);
+      const fileDocRef = doc(db, 'users', user.uid, 'files', safeId);
       await deleteDoc(fileDocRef);
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, path);
@@ -157,7 +201,8 @@ export const FirebaseProvider: React.FC<{ children: ReactNode }> = ({ children }
     const path = `users/${user.uid}/files`;
     try {
       const filesColRef = collection(db, 'users', user.uid, 'files');
-      const snap = await getDocs(filesColRef);
+      const q = query(filesColRef, where('ownerId', '==', user.uid), limit(100));
+      const snap = await getDocs(q);
       return snap.docs.map((d) => {
         const data = d.data();
         return {
@@ -176,6 +221,78 @@ export const FirebaseProvider: React.FC<{ children: ReactNode }> = ({ children }
     }
   };
 
+  const fetchNotes = async (): Promise<KeepNoteItem[]> => {
+    if (!user) return [];
+    const path = `users/${user.uid}/notes`;
+    try {
+      const notesColRef = collection(db, 'users', user.uid, 'notes');
+      const q = query(notesColRef, where('ownerId', '==', user.uid), limit(100));
+      const snap = await getDocs(q);
+      return snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: data.id,
+          title: data.title || '',
+          content: data.content || '',
+          color: data.color || 'slate',
+          pinned: Boolean(data.pinned),
+          updatedAt: data.updatedAt?.toDate ? data.updatedAt.toDate().toISOString() : undefined,
+        };
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, path);
+      return [];
+    }
+  };
+
+  const saveNote = async (note: KeepNoteItem) => {
+    if (!user) return;
+    const safeId = sanitizeDocId(note.id);
+    const path = `users/${user.uid}/notes/${safeId}`;
+    try {
+      const noteDocRef = doc(db, 'users', user.uid, 'notes', safeId);
+      const existingSnap = await getDoc(noteDocRef);
+      const safeTitle = (note.title || '').slice(0, 256);
+      const safeContent = (note.content || '').slice(0, 32768);
+      const safeColor = (note.color || 'slate').slice(0, 32);
+
+      if (existingSnap.exists()) {
+        await updateDoc(noteDocRef, {
+          title: safeTitle,
+          content: safeContent,
+          color: safeColor,
+          pinned: Boolean(note.pinned),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(noteDocRef, {
+          id: safeId,
+          title: safeTitle,
+          content: safeContent,
+          color: safeColor,
+          pinned: Boolean(note.pinned),
+          ownerId: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
+  };
+
+  const deleteNote = async (noteId: string) => {
+    if (!user) return;
+    const safeId = sanitizeDocId(noteId);
+    const path = `users/${user.uid}/notes/${safeId}`;
+    try {
+      const noteDocRef = doc(db, 'users', user.uid, 'notes', safeId);
+      await deleteDoc(noteDocRef);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, path);
+    }
+  };
+
   return (
     <FirebaseContext.Provider
       value={{
@@ -188,6 +305,9 @@ export const FirebaseProvider: React.FC<{ children: ReactNode }> = ({ children }
         syncFileToCloud,
         deleteFileFromCloud,
         fetchCloudFiles,
+        fetchNotes,
+        saveNote,
+        deleteNote,
       }}
     >
       {children}

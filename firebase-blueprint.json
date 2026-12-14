@@ -141,6 +141,51 @@
         }
       },
       "required": ["id", "miniAppId", "version", "changelog", "authorId", "createdAt"]
+    },
+    "KeepNote": {
+      "title": "KeepNote",
+      "description": "User persistent Keep-style note synced to Cloud Firestore",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique note ID",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "description": "Note title",
+          "maxLength": 256
+        },
+        "content": {
+          "type": "string",
+          "description": "Note body text",
+          "maxLength": 32768
+        },
+        "color": {
+          "type": "string",
+          "description": "Note accent color key",
+          "maxLength": 32
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the note is pinned"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "User UID of note owner",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Server timestamp of creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Server timestamp of last update"
+        }
+      },
+      "required": ["id", "title", "content", "ownerId", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -155,6 +200,10 @@
     "/users/{userId}/miniapp_snapshots/{snapshotId}": {
       "schema": "MiniAppSnapshot",
       "description": "User version snapshots for installed MiniApps"
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": "KeepNote",
+      "description": "User persistent Keep-style notes"
     }
   }
 }
